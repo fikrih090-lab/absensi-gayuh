@@ -1,0 +1,78 @@
+@import 'tailwindcss';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source '../views/**/*.blade.php';
+@source '../js/**/*.js';
+
+/* Palette derived from attached Dashboard reference and hardened to pass WCAG AA (>= 4.5:1 normal text). */
+@theme {
+    --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+        'Segoe UI Symbol', 'Noto Color Emoji';
+
+    --color-canvas: #F7F8FA;
+    --color-surface: #FFFFFF;
+    --color-surface-muted: #F4F5F8;
+    --color-surface-subtle: #FAFBFD;
+    --color-border: #E2E6EE;
+    --color-border-strong: #C9D0DE;
+
+    --color-primary: #4A5578;
+    --color-primary-hover: #3B4566;
+    --color-primary-dark: #2D3652;
+    --color-primary-soft: #EEF0F6;
+
+    --color-accent: #F5B195;
+    --color-accent-hover: #EC9B7A;
+    --color-accent-strong: #A84422;
+    --color-accent-soft: #FDF0EA;
+
+    --color-ink: #252C42;
+    --color-ink-muted: #525C73;
+    --color-ink-subtle: #5C667D;
+    --color-dark-cta: #23262F;
+
+    --color-success: #186F50;
+    --color-success-soft: #EAF7F2;
+    --color-warning: #8F5008;
+    --color-warning-soft: #FEF5E7;
+    --color-danger: #B42323;
+    --color-danger-soft: #FDECEC;
+
+    --shadow-card: 0 1px 4px rgba(45, 54, 82, 0.05);
+    --shadow-float: 0 12px 32px -12px rgba(45, 54, 82, 0.16);
+}
+
+@layer base {
+    html {
+        font-family: var(--font-sans);
+        background-color: var(--color-canvas);
+        color: var(--color-ink);
+        overflow-x: clip;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+        background-color: var(--color-canvas);
+        color: var(--color-ink);
+        overflow-x: clip;
+    }
+
+    /* Reserve room above mobile bottom nav and virtual keyboard when focusing controls. */
+    input,
+    select,
+    textarea,
+    button {
+        scroll-margin-bottom: 6.5rem;
+    }
+
+    :is(a, button, input, select, textarea, [tabindex]):focus-visible {
+        outline: 2px solid var(--color-primary-dark);
+        outline-offset: 2px;
+    }
+
+    [x-cloak] {
+        display: none !important;
+    }
+}

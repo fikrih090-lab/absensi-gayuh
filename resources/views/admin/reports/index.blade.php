@@ -1,0 +1,269 @@
+<x-layouts.app title="Rekap & Export Laporan">
+    <div x-data="{ tab: 'summary' }" class="space-y-6">
+        <div class="rounded-2xl bg-surface p-5 shadow-card border border-border space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-base font-bold text-primary-dark">Rekapitulasi Kehadiran &amp; Payroll</h2>
+                    <p class="text-xs text-ink-muted mt-0.5">
+                        Periode {{ $report['start_date']->translatedFormat('d M Y') }} s.d. {{ $report['end_date']->translatedFormat('d M Y') }}
+                    </p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <a
+                        href="{{ route('admin.reports.export.excel', request()->query()) }}"
+                        class="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-success hover:opacity-90 px-4 py-2.5 text-xs font-bold text-white transition">
+                        <x-nav-icon name="file-text" class="h-4 w-4" aria-hidden="true" />
+                        <span>Export Excel (.xlsx)</span>
+                    </a>
+                    <a
+                        href="{{ route('admin.reports.export.pdf', request()->query()) }}"
+                        class="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2.5 text-xs font-bold text-white transition">
+                        <x-nav-icon name="file-text" class="h-4 w-4" aria-hidden="true" />
+                        <span>Export PDF Siap Cetak</span>
+                    </a>
+                </div>
+            </div>
+
+            <form method="GET" action="{{ route('admin.reports.index') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 pt-2 border-t border-border">
+                <div class="lg:col-span-2">
+                    <label for="rep-start" class="block text-xs font-bold text-ink-muted mb-1">Dari Tanggal</label>
+                    <input id="rep-start" type="date" name="start_date" value="{{ $filters['start_date'] }}" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs font-semibold">
+                </div>
+                <div class="lg:col-span-2">
+                    <label for="rep-end" class="block text-xs font-bold text-ink-muted mb-1">Sampai Tanggal</label>
+                    <input id="rep-end" type="date" name="end_date" value="{{ $filters['end_date'] }}" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs font-semibold">
+                </div>
+                <div class="lg:col-span-2">
+                    <label for="rep-div" class="block text-xs font-bold text-ink-muted mb-1">Divisi</label>
+                    <select id="rep-div" name="division" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs font-semibold">
+                        <option value="">Semua Divisi</option>
+                        @foreach ($divisions as $div)
+                        <option value="{{ $div }}" @selected($filters['division']===$div)>{{ $div }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="lg:col-span-2">
+                    <label for="rep-emp" class="block text-xs font-bold text-ink-muted mb-1">Karyawan</label>
+                    <select id="rep-emp" name="user_id" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs font-semibold">
+                        <option value="">Semua Karyawan</option>
+                        @foreach ($employees as $emp)
+                        <option value="{{ $emp->id }}" @selected($filters['user_id']===(string) $emp->id)>
+                            {{ $emp->employee_code }} - {{ $emp->name }}
+                        </option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="lg:col-span-2">
+                    <label for="rep-cond" class="block text-xs font-bold text-ink-muted mb-1">Kondisi Pulang</label>
+                    <select id="rep-cond" name="condition" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs font-semibold">
+                        <option value="all" @selected($filters['condition']==='all' )>Semua Kondisi</option>
+                        <option value="missing_clock_out" @selected($filters['condition']==='missing_clock_out' )>Tidak Absen Pulang</option>
+                    </select>
+                </div>
+                <div class="sm:col-span-2 lg:col-span-2 flex items-end">
+                    <button type="submit" class="w-full min-h-[44px] rounded-xl bg-accent hover:bg-accent-hover px-4 py-2 text-xs font-bold text-primary-dark transition cursor-pointer">
+                        Tampilkan
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+                <p class="text-xs font-semibold text-ink-muted">Karyawan</p>
+                <p class="mt-1 text-xl font-bold text-primary-dark tabular-nums">{{ $report['totals']['employees'] }}</p>
+            </div>
+            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+                <p class="text-xs font-semibold text-ink-muted">Total Hadir</p>
+                <p class="mt-1 text-xl font-bold text-success tabular-nums">{{ $report['totals']['attended'] }}</p>
+            </div>
+            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+                <p class="text-xs font-semibold text-ink-muted">Total Telat</p>
+                <p class="mt-1 text-xl font-bold text-warning tabular-nums">{{ $report['totals']['late'] }}x <span class="text-xs font-medium text-ink-muted">({{ $report['totals']['late_minutes'] }}m)</span></p>
+            </div>
+            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+                <p class="text-xs font-semibold text-ink-muted">Hari Izin/Cuti</p>
+                <p class="mt-1 text-xl font-bold text-accent-strong tabular-nums">{{ $report['totals']['leave_days'] }}</p>
+            </div>
+            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+                <p class="text-xs font-semibold text-ink-muted">Total Jam Kerja</p>
+                <p class="mt-1 text-xl font-bold text-primary-dark tabular-nums">{{ $report['totals']['formatted_work_hours'] }}</p>
+            </div>
+            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+                <p class="text-xs font-semibold text-ink-muted">Tdk Absen Pulang</p>
+                <p class="mt-1 text-xl font-bold text-danger tabular-nums">{{ $report['totals']['missing_clock_out'] }}</p>
+            </div>
+            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+                <p class="text-xs font-semibold text-ink-muted">Total Denda (Rp)</p>
+                <p class="mt-1 text-lg font-bold text-danger tabular-nums">{{ $report['totals']['formatted_penalty'] }}</p>
+            </div>
+            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+                <p class="text-xs font-semibold text-ink-muted">Anomali Flag</p>
+                <p class="mt-1 text-xl font-bold text-warning tabular-nums">{{ $report['totals']['flagged'] }}</p>
+            </div>
+        </div>
+
+        <div class="rounded-2xl bg-surface shadow-card border border-border overflow-hidden">
+            <div class="px-5 py-4 border-b border-border flex items-center justify-between gap-3">
+                <div class="inline-flex rounded-xl bg-surface-muted p-1 text-xs font-bold gap-1">
+                    <button
+                        type="button"
+                        @click="tab = 'summary'"
+                        :class="tab === 'summary' ? 'bg-surface text-primary-dark shadow-xs' : 'text-ink-muted'"
+                        class="min-h-[40px] rounded-lg px-3.5 py-1.5 transition cursor-pointer">
+                        Rekap Payroll ({{ $report['summary_rows']->count() }})
+                    </button>
+                    <button
+                        type="button"
+                        @click="tab = 'detail'"
+                        :class="tab === 'detail' ? 'bg-surface text-primary-dark shadow-xs' : 'text-ink-muted'"
+                        class="min-h-[40px] rounded-lg px-3.5 py-1.5 transition cursor-pointer">
+                        Log Harian ({{ $detailRows->total() }})
+                    </button>
+                </div>
+            </div>
+
+            <div x-show="tab === 'summary'" class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-surface-muted text-[11px] uppercase tracking-wider text-ink-muted">
+                        <tr>
+                            <th class="px-4 py-3.5 font-bold">Karyawan</th>
+                            <th class="px-3 py-3.5 font-bold text-center">Hadir</th>
+                            <th class="px-3 py-3.5 font-bold text-center">Tepat</th>
+                            <th class="px-3 py-3.5 font-bold text-center">Telat</th>
+                            <th class="px-3 py-3.5 font-bold text-center">Mnt Telat</th>
+                            <th class="px-3 py-3.5 font-bold text-center">Dinas Luar</th>
+                            <th class="px-3 py-3.5 font-bold text-center">Sakit</th>
+                            <th class="px-3 py-3.5 font-bold text-center">Izin</th>
+                            <th class="px-3 py-3.5 font-bold text-center">Cuti</th>
+                            <th class="px-3 py-3.5 font-bold text-center">Jam Kerja</th>
+                            <th class="px-3 py-3.5 font-bold text-center">Tdk Pulang</th>
+                            <th class="px-3 py-3.5 font-bold text-right">Total Denda (Rp)</th>
+                            <th class="px-3 py-3.5 font-bold text-center">Flag</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-border tabular-nums">
+                        @forelse ($report['summary_rows'] as $row)
+                        <tr class="hover:bg-surface-subtle transition">
+                            <td class="px-4 py-3.5">
+                                <p class="font-bold text-primary-dark">{{ $row['name'] }}</p>
+                                <p class="text-xs text-ink-muted">{{ $row['employee_code'] }} &middot; {{ $row['division'] }}</p>
+                            </td>
+                            <td class="px-3 py-3.5 text-center font-bold text-primary-dark">{{ $row['total_attended'] }}</td>
+                            <td class="px-3 py-3.5 text-center text-success font-bold">{{ $row['present'] }}</td>
+                            <td class="px-3 py-3.5 text-center text-warning font-bold">{{ $row['late'] }}</td>
+                            <td class="px-3 py-3.5 text-center">{{ $row['total_late_minutes'] }}</td>
+                            <td class="px-3 py-3.5 text-center text-primary-dark font-bold">{{ $row['field_duty'] }}</td>
+                            <td class="px-3 py-3.5 text-center">{{ $row['sakit'] }}</td>
+                            <td class="px-3 py-3.5 text-center">{{ $row['izin'] }}</td>
+                            <td class="px-3 py-3.5 text-center">{{ $row['cuti'] }}</td>
+                            <td class="px-3 py-3.5 text-center font-bold text-primary-dark">{{ $row['formatted_work_hours'] }}</td>
+                            <td class="px-3 py-3.5 text-center">
+                                @if ($row['missing_clock_out'] > 0)
+                                <span class="rounded-full bg-danger-soft border border-danger/30 px-2 py-0.5 text-[11px] font-bold text-danger">{{ $row['missing_clock_out'] }}</span>
+                                @else
+                                <span class="text-ink-muted">0</span>
+                                @endif
+                            </td>
+                            <td class="px-3 py-3.5 text-right font-bold whitespace-nowrap {{ $row['total_penalty_amount'] > 0 ? 'text-danger' : 'text-ink-muted' }}">
+                                {{ $row['formatted_penalty'] }}
+                            </td>
+                            <td class="px-3 py-3.5 text-center">
+                                @if ($row['flagged'] > 0)
+                                <span class="rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-bold text-warning">{{ $row['flagged'] }}</span>
+                                @else
+                                <span class="text-ink-muted">0</span>
+                                @endif
+                            </td>
+                        </tr>
+                        @empty
+                        <tr>
+                            <td colspan="13" class="px-4 py-8 text-center text-sm text-ink-muted">
+                                Tidak ada data karyawan pada filter ini. Perluas rentang tanggal atau ubah filter kondisi.
+                            </td>
+                        </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+
+            <div x-show="tab === 'detail'" x-cloak>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-surface-muted text-[11px] uppercase tracking-wider text-ink-muted">
+                            <tr>
+                                <th class="px-4 py-3.5 font-bold">Tanggal</th>
+                                <th class="px-4 py-3.5 font-bold">Karyawan</th>
+                                <th class="px-3 py-3.5 font-bold">Shift</th>
+                                <th class="px-3 py-3.5 font-bold">Masuk</th>
+                                <th class="px-3 py-3.5 font-bold">Pulang</th>
+                                <th class="px-3 py-3.5 font-bold">Durasi</th>
+                                <th class="px-3 py-3.5 font-bold">Telat</th>
+                                <th class="px-3 py-3.5 font-bold">Status</th>
+                                <th class="px-3 py-3.5 font-bold text-right">Denda (Rp)</th>
+                                <th class="px-4 py-3.5 font-bold">Catatan</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-border tabular-nums">
+                            @forelse ($detailRows as $att)
+                            @php $rowPenalty = (float) $att->penalties->sum('amount'); @endphp
+                            <tr @class(['hover:bg-surface-subtle transition', 'bg-danger-soft/35'=> $att->is_missing_clock_out])>
+                                <td class="px-4 py-3 font-bold text-primary-dark">{{ $att->work_date->format('d M Y') }}</td>
+                                <td class="px-4 py-3">
+                                    <p class="font-bold text-primary-dark">{{ $att->user?->name }}</p>
+                                    <p class="text-xs text-ink-muted">{{ $att->user?->employee_code }} &middot; {{ $att->user?->division }}</p>
+                                </td>
+                                <td class="px-3 py-3">{{ $att->shift?->name ?? '-' }}</td>
+                                <td class="px-3 py-3 font-bold">{{ $att->clock_in_at?->format('H:i') ?? '-' }}</td>
+                                <td class="px-3 py-3 font-bold {{ $att->is_missing_clock_out ? 'text-danger' : '' }}">
+                                    {{ $att->clock_out_at?->format('H:i') ?? ($att->is_missing_clock_out ? 'Tidak Absen Pulang' : '-') }}
+                                </td>
+                                <td class="px-3 py-3">{{ $att->formattedWorkDuration() ?? '-' }}</td>
+                                <td class="px-3 py-3">{{ $att->late_minutes }} mnt</td>
+                                <td class="px-3 py-3">
+                                    <div class="flex flex-wrap items-center gap-1">
+                                        <x-status-badge :status="$att->status" />
+                                        @if ($att->is_missing_clock_out)
+                                        <span class="inline-flex items-center rounded-full bg-danger-soft border border-danger/35 px-2 py-0.5 text-[11px] font-bold text-danger">
+                                            Tidak Absen Pulang
+                                        </span>
+                                        @endif
+                                    </div>
+                                </td>
+                                <td class="px-3 py-3 text-right font-bold whitespace-nowrap {{ $rowPenalty > 0 ? 'text-danger' : 'text-ink-muted' }}">
+                                    Rp {{ number_format($rowPenalty, 0, ',', '.') }}
+                                </td>
+                                <td class="px-4 py-3 text-xs {{ $att->is_flagged ? 'text-warning font-bold' : ($att->is_missing_clock_out ? 'text-danger font-bold' : 'text-ink-muted') }}">
+                                    @php
+                                    $notes = [];
+                                    if ($att->is_missing_clock_out) {
+                                    $notes[] = 'Tidak Absen Pulang';
+                                    }
+                                    if ($att->is_flagged) {
+                                    $notes[] = $att->flag_reason;
+                                    }
+                                    @endphp
+                                    {{ $notes !== [] ? implode('; ', $notes) : ($att->distance_in_meters !== null ? $att->distance_in_meters.'m' : '-') }}
+                                </td>
+                            </tr>
+                            @empty
+                            <tr>
+                                <td colspan="10" class="px-4 py-8 text-center text-sm text-ink-muted">
+                                    Belum ada catatan log kehadiran pada rentang tanggal ini.
+                                </td>
+                            </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+
+                @if ($detailRows->hasPages())
+                <div class="p-4 border-t border-border">
+                    {{ $detailRows->links() }}
+                </div>
+                @endif
+            </div>
+        </div>
+    </div>
+</x-layouts.app>

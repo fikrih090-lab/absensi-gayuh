@@ -1,0 +1,494 @@
+<x-layouts.app title="Dashboard">
+    @php
+        $totalTracked = max(1, $stats['total_employees']);
+        $presentPercent = (int) round((($stats['present'] + $stats['late']) / $totalTracked) * 100);
+        $onTimePercent = (int) round(($stats['present'] / $totalTracked) * 100);
+        $maxTrendValue = max(1, (int) $weeklyTrend->max(fn (array $day): int => max($day['present'], $day['late'])));
+    @endphp
+
+    <div
+        x-data="{
+            inspectModal: false,
+            activeTab: 'attendance',
+            inspected: null,
+            openInspect(item) {
+                this.inspected = item;
+                this.inspectModal = true;
+            },
+            get inspectedMapUrl() {
+                if (!this.inspected?.latIn || !this.inspected?.lngIn) return null;
+                const lat = Number(this.inspected.latIn);
+                const lng = Number(this.inspected.lngIn);
+                const d = 0.0025;
+                return `https://www.openstreetmap.org/export/embed.html?bbox=${(lng - d).toFixed(6)}%2C${(lat - d).toFixed(6)}%2C${(lng + d).toFixed(6)}%2C${(lat + d).toFixed(6)}&layer=mapnik&marker=${lat.toFixed(6)}%2C${lng.toFixed(6)}`;
+            }
+        }"
+        class="grid grid-cols-1 xl:grid-cols-12 gap-6"
+    >
+        {{-- Left & Center Main Column (8/12) --}}
+        <div class="xl:col-span-8 space-y-6">
+            {{-- KPI Summary Cards --}}
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+                <div class="rounded-2xl bg-surface p-4 shadow-card border border-border flex items-center justify-between gap-2">
+                    <div>
+                        <p class="text-xs font-semibold text-ink-muted">Hadir</p>
+                        <p class="mt-1 text-2xl font-bold text-primary-dark tabular-nums">{{ $stats['present'] }}</p>
+                    </div>
+                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-white" aria-hidden="true">
+                        <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                            <path d="M20 6 9 17l-5-5" />
+                        </svg>
+                    </span>
+                </div>
+
+                <div class="rounded-2xl bg-surface p-4 shadow-card border border-border flex items-center justify-between gap-2">
+                    <div>
+                        <p class="text-xs font-semibold text-ink-muted">Terlambat</p>
+                        <p class="mt-1 text-2xl font-bold text-primary-dark tabular-nums">{{ $stats['late'] }}</p>
+                    </div>
+                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-warning-soft text-warning" aria-hidden="true">
+                        <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                            <circle cx="12" cy="12" r="9" />
+                            <path d="M12 7v5l3 2" />
+                        </svg>
+                    </span>
+                </div>
+
+                <div class="rounded-2xl bg-surface p-4 shadow-card border border-border flex items-center justify-between gap-2">
+                    <div>
+                        <p class="text-xs font-semibold text-ink-muted">Izin / Cuti</p>
+                        <p class="mt-1 text-2xl font-bold text-primary-dark tabular-nums">{{ $stats['on_leave'] }}</p>
+                    </div>
+                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent-strong" aria-hidden="true">
+                        <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect width="18" height="18" x="3" y="4" rx="2" />
+                            <path d="M8 2v4M16 2v4M3 10h18" />
+                        </svg>
+                    </span>
+                </div>
+
+                <button
+                    type="button"
+                    @click="activeTab = 'missing'"
+                    class="rounded-2xl bg-surface p-4 shadow-card border border-border hover:border-primary flex items-center justify-between gap-2 text-left transition cursor-pointer min-h-[76px]"
+                >
+                    <div>
+                        <p class="text-xs font-semibold text-ink-muted">Belum Absen</p>
+                        <p class="mt-1 text-2xl font-bold text-primary-dark tabular-nums">{{ $stats['not_checked_in'] }}</p>
+                    </div>
+                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary-dark" aria-hidden="true">
+                        <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                            <circle cx="9" cy="7" r="4" />
+                        </svg>
+                    </span>
+                </button>
+
+                <a
+                    href="{{ route('admin.dashboard', ['status' => 'missing_clock_out_recent']) }}"
+                    class="rounded-2xl bg-surface p-4 shadow-card border border-border hover:border-danger flex items-center justify-between gap-2 transition min-h-[76px]"
+                >
+                    <div>
+                        <p class="text-xs font-semibold text-ink-muted">Tdk Absen Pulang (30h)</p>
+                        <p class="mt-1 text-2xl font-bold text-danger tabular-nums">{{ $stats['missing_clock_out'] }}</p>
+                    </div>
+                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-danger-soft text-danger" aria-hidden="true">
+                        <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                            <circle cx="12" cy="12" r="9" />
+                            <path d="M12 8v4M12 16h.01" />
+                        </svg>
+                    </span>
+                </a>
+
+                <a
+                    href="{{ route('admin.dashboard', ['status' => 'flagged_recent']) }}"
+                    class="rounded-2xl bg-surface p-4 shadow-card border border-border hover:border-warning flex items-center justify-between gap-2 transition min-h-[76px]"
+                >
+                    <div>
+                        <p class="text-xs font-semibold text-ink-muted">Anomali (7h)</p>
+                        <p class="mt-1 text-2xl font-bold text-warning tabular-nums">{{ $stats['flagged'] }}</p>
+                    </div>
+                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-warning-soft text-warning" aria-hidden="true">
+                        <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+                            <path d="M12 9v4M12 17h.01" />
+                        </svg>
+                    </span>
+                </a>
+            </div>
+
+            {{-- Charts Row --}}
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-5">
+                <div class="md:col-span-8 rounded-2xl bg-surface p-5 sm:p-6 shadow-card border border-border">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h2 class="text-base font-bold text-primary-dark">Kehadiran Harian, 7 Hari Terakhir</h2>
+                            <p class="text-xs text-ink-muted mt-0.5">Jumlah karyawan tepat waktu dibanding terlambat per hari</p>
+                        </div>
+                        <div class="flex items-center gap-4 text-xs font-semibold text-ink-muted">
+                            <span class="inline-flex items-center gap-1.5">
+                                <span class="h-2.5 w-2.5 rounded-full bg-accent border border-accent-strong/40"></span>
+                                Hadir
+                            </span>
+                            <span class="inline-flex items-center gap-1.5">
+                                <span class="h-2.5 w-2.5 rounded-full bg-primary"></span>
+                                Terlambat
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="mt-6 h-40 flex items-end justify-between gap-2 sm:gap-4 px-1">
+                        @foreach ($weeklyTrend as $day)
+                            @php
+                                $presentHeight = max(8, (int) round(($day['present'] / $maxTrendValue) * 100));
+                                $lateHeight = max(8, (int) round(($day['late'] / $maxTrendValue) * 100));
+                            @endphp
+                            <div class="flex-1 flex flex-col items-center gap-2 h-full justify-end">
+                                <div class="w-full flex items-end justify-center gap-1.5 h-28">
+                                    <div
+                                        class="w-3 sm:w-3.5 rounded-t-full bg-accent"
+                                        style="height: {{ $day['present'] > 0 ? $presentHeight : 6 }}%;"
+                                        title="{{ $day['date'] }}: {{ $day['present'] }} Hadir"
+                                    ></div>
+                                    <div
+                                        class="w-3 sm:w-3.5 rounded-t-full bg-primary"
+                                        style="height: {{ $day['late'] > 0 ? $lateHeight : 6 }}%;"
+                                        title="{{ $day['date'] }}: {{ $day['late'] }} Terlambat"
+                                    ></div>
+                                </div>
+                                <div class="text-center leading-tight">
+                                    <span class="block text-[11px] font-bold text-primary-dark">{{ $day['label'] }}</span>
+                                    <span class="block text-[11px] text-ink-muted">{{ $day['date'] }}</span>
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+
+                <div class="md:col-span-4 rounded-2xl bg-surface p-5 sm:p-6 shadow-card border border-border flex flex-col justify-between">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-base font-bold text-primary-dark">Rasio Kehadiran</h2>
+                        <span class="text-xs font-bold text-ink-muted">{{ $stats['total_employees'] }} Staf</span>
+                    </div>
+
+                    <div class="my-4 flex items-center justify-center">
+                        <div class="relative h-28 w-28 flex items-center justify-center">
+                            <svg class="h-full w-full -rotate-90" viewBox="0 0 120 120" aria-hidden="true">
+                                <circle cx="60" cy="60" r="48" stroke="#EEF0F6" stroke-width="10" fill="none" />
+                                <circle
+                                    cx="60"
+                                    cy="60"
+                                    r="48"
+                                    stroke="#4A5578"
+                                    stroke-width="10"
+                                    stroke-linecap="round"
+                                    fill="none"
+                                    stroke-dasharray="{{ round(301.6 * ($presentPercent / 100), 1) }} 301.6"
+                                />
+                                <circle cx="60" cy="60" r="34" stroke="#FDF0EA" stroke-width="8" fill="none" />
+                                <circle
+                                    cx="60"
+                                    cy="60"
+                                    r="34"
+                                    stroke="#F5B195"
+                                    stroke-width="8"
+                                    stroke-linecap="round"
+                                    fill="none"
+                                    stroke-dasharray="{{ round(213.6 * ($onTimePercent / 100), 1) }} 213.6"
+                                />
+                            </svg>
+                            <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                                <span class="text-lg font-bold text-primary-dark tabular-nums">{{ $presentPercent }}%</span>
+                                <span class="text-[11px] font-semibold text-ink-muted">Masuk</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3 pt-2 border-t border-border">
+                        <div>
+                            <span class="inline-flex items-center gap-1.5 text-xs text-ink-muted">
+                                <span class="h-2.5 w-2.5 rounded-full bg-accent"></span>
+                                Tepat Waktu
+                            </span>
+                            <p class="mt-0.5 text-sm font-bold text-primary-dark tabular-nums">{{ $onTimePercent }}%</p>
+                        </div>
+                        <div>
+                            <span class="inline-flex items-center gap-1.5 text-xs text-ink-muted">
+                                <span class="h-2.5 w-2.5 rounded-full bg-primary"></span>
+                                Total Masuk
+                            </span>
+                            <p class="mt-0.5 text-sm font-bold text-primary-dark tabular-nums">{{ $presentPercent }}%</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {{-- Real-Time Monitoring Table --}}
+            <div class="rounded-2xl bg-surface p-5 sm:p-6 shadow-card border border-border space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 class="text-base font-bold text-primary-dark">Monitoring Kehadiran Real-Time</h2>
+                        <p class="text-xs text-ink-muted mt-0.5">
+                            @if ($filters['status'] === 'flagged_recent')
+                                Menampilkan anomali perangkat dalam 7 hari terakhir
+                            @elseif ($filters['status'] === 'missing_clock_out_recent')
+                                Menampilkan catatan tidak absen pulang dalam 30 hari terakhir
+                            @else
+                                Tanggal {{ $selectedDate->translatedFormat('l, d F Y') }}
+                            @endif
+                        </p>
+                    </div>
+
+                    <div class="inline-flex rounded-xl bg-surface-muted p-1 text-xs font-bold gap-1">
+                        <button
+                            type="button"
+                            @click="activeTab = 'attendance'"
+                            :class="activeTab === 'attendance' ? 'bg-surface text-primary-dark shadow-xs' : 'text-ink-muted'"
+                            class="min-h-[40px] rounded-lg px-3.5 py-2 transition cursor-pointer"
+                        >
+                            Sudah Absen ({{ $monitoredAttendances->total() }})
+                        </button>
+                        <button
+                            type="button"
+                            @click="activeTab = 'missing'"
+                            :class="activeTab === 'missing' ? 'bg-surface text-primary-dark shadow-xs' : 'text-ink-muted'"
+                            class="min-h-[40px] rounded-lg px-3.5 py-2 transition cursor-pointer"
+                        >
+                            Belum Absen ({{ $notCheckedInUsers->count() }})
+                        </button>
+                    </div>
+                </div>
+
+                <form method="GET" action="{{ route('admin.dashboard') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
+                    <input
+                        type="date"
+                        name="date"
+                        aria-label="Tanggal monitoring"
+                        value="{{ $filters['date'] }}"
+                        class="lg:col-span-3 min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs font-semibold text-primary-dark"
+                    >
+                    <input
+                        type="search"
+                        name="q"
+                        aria-label="Cari karyawan"
+                        value="{{ $filters['q'] }}"
+                        placeholder="Cari nama atau kode"
+                        class="lg:col-span-3 min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs text-ink"
+                    >
+                    <select
+                        name="division"
+                        aria-label="Filter divisi"
+                        class="lg:col-span-2 min-h-[44px] rounded-xl bg-surface-muted border border-border px-2.5 py-2 text-xs font-semibold text-primary-dark"
+                    >
+                        <option value="">Semua Divisi</option>
+                        @foreach ($divisions as $div)
+                            <option value="{{ $div }}" @selected($filters['division'] === $div)>{{ $div }}</option>
+                        @endforeach
+                    </select>
+                    <select
+                        name="status"
+                        aria-label="Filter status kehadiran"
+                        class="lg:col-span-2 min-h-[44px] rounded-xl bg-surface-muted border border-border px-2.5 py-2 text-xs font-semibold text-primary-dark"
+                    >
+                        <option value="all" @selected($filters['status'] === 'all')>Semua Status</option>
+                        <option value="present" @selected($filters['status'] === 'present')>Hadir</option>
+                        <option value="late" @selected($filters['status'] === 'late')>Terlambat</option>
+                        <option value="field_duty" @selected($filters['status'] === 'field_duty')>Dinas Luar</option>
+                        <option value="absent" @selected($filters['status'] === 'absent')>Tidak Hadir</option>
+                        <option value="missing_clock_out" @selected($filters['status'] === 'missing_clock_out')>Tidak Absen Pulang</option>
+                        <option value="missing_clock_out_recent" @selected($filters['status'] === 'missing_clock_out_recent')>Tidak Absen Pulang (30 Hari)</option>
+                        <option value="flagged" @selected($filters['status'] === 'flagged')>Flagged Hari Ini</option>
+                        <option value="flagged_recent" @selected($filters['status'] === 'flagged_recent')>Anomali (7 Hari)</option>
+                    </select>
+                    <button
+                        type="submit"
+                        class="sm:col-span-2 lg:col-span-2 min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-3 py-2 text-xs font-bold text-white transition cursor-pointer"
+                    >
+                        Terapkan
+                    </button>
+                </form>
+
+                <div x-show="activeTab === 'attendance'">
+                    @if ($monitoredAttendances->isEmpty())
+                        <div class="rounded-xl bg-surface-muted p-6 text-center space-y-2 border border-border">
+                            <p class="text-sm font-bold text-primary-dark">Belum ada catatan kehadiran pada tanggal dan filter ini.</p>
+                            <p class="text-xs text-ink-muted">Pilih tanggal kemarin di kalender sebelah kanan atau ubah filter status ke Anomali (7 Hari) untuk memeriksa riwayat terbaru.</p>
+                        </div>
+                    @else
+                        <div class="overflow-x-auto -mx-5 sm:-mx-6 px-5 sm:px-6">
+                            <table class="w-full text-left text-xs">
+                                <thead class="text-[11px] uppercase tracking-wider text-ink-muted border-b border-border">
+                                    <tr>
+                                        <th class="py-3 pr-3 font-bold">Karyawan</th>
+                                        <th class="py-3 px-3 font-bold">Masuk / Pulang</th>
+                                        <th class="py-3 px-3 font-bold">Lokasi &amp; Jarak</th>
+                                        <th class="py-3 px-3 font-bold">Status</th>
+                                        <th class="py-3 pl-3 font-bold text-right">Inspeksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-border">
+                                    @foreach ($monitoredAttendances as $att)
+                                        @php
+                                            $inspectPayload = [
+                                                'employeeName' => $att->user?->name ?? '-',
+                                                'employeeCode' => $att->user?->employee_code ?? '-',
+                                                'division' => $att->user?->division ?? '-',
+                                                'date' => $att->work_date->translatedFormat('l, d F Y'),
+                                                'shift' => $att->shift?->name ?? '-',
+                                                'office' => $att->office?->name ?? '-',
+                                                'clockIn' => $att->clock_in_at?->format('H:i:s') ?? '--:--',
+                                                'clockOut' => $att->clock_out_at?->format('H:i:s') ?? '--:--',
+                                                'distance' => $att->distance_in_meters,
+                                                'accuracy' => $att->accuracy_in,
+                                                'latIn' => $att->lat_in,
+                                                'lngIn' => $att->lng_in,
+                                                'ipAddress' => $att->ip_address,
+                                                'deviceInfo' => $att->device_info,
+                                                'isFlagged' => $att->is_flagged,
+                                                'flagReason' => $att->flag_reason,
+                                                'isMissingClockOut' => $att->is_missing_clock_out,
+                                                'photoInUrl' => $att->photoInUrl(),
+                                                'photoOutUrl' => $att->photoOutUrl(),
+                                            ];
+                                        @endphp
+                                        <tr @class([
+                                            'hover:bg-surface-subtle transition',
+                                            'bg-warning-soft/40' => $att->is_flagged,
+                                            'bg-danger-soft/35' => $att->is_missing_clock_out && ! $att->is_flagged,
+                                        ])>
+                                            <td class="py-3.5 pr-3">
+                                                <div class="flex flex-wrap items-center gap-1.5">
+                                                    <span class="font-bold text-primary-dark">{{ $att->user?->name }}</span>
+                                                    @if ($att->is_flagged)
+                                                        <span class="rounded-full bg-warning-soft border border-warning/35 px-2 py-0.5 text-[11px] font-bold text-warning">
+                                                            Flagged
+                                                        </span>
+                                                    @endif
+                                                </div>
+                                                <p class="text-xs text-ink-muted mt-0.5">
+                                                    {{ $att->user?->employee_code }} &middot; {{ $att->user?->division }}
+                                                </p>
+                                            </td>
+                                            <td class="py-3.5 px-3 tabular-nums whitespace-nowrap">
+                                                <p class="font-bold text-primary-dark">
+                                                    {{ $att->clock_in_at?->format('H:i') ?? '--:--' }} -
+                                                    @if ($att->clock_out_at)
+                                                        {{ $att->clock_out_at->format('H:i') }}
+                                                    @elseif ($att->is_missing_clock_out)
+                                                        <span class="text-danger">Lupa Pulang</span>
+                                                    @else
+                                                        --:--
+                                                    @endif
+                                                </p>
+                                                <p class="text-xs text-ink-muted">
+                                                    {{ $att->work_date->format('d M') }} &middot; {{ $att->shift?->name ?? '-' }}
+                                                </p>
+                                            </td>
+                                            <td class="py-3.5 px-3">
+                                                <p class="font-semibold text-primary-dark">{{ $att->office?->name ?? '-' }}</p>
+                                                <p class="text-xs text-ink-muted">
+                                                    {{ $att->distance_in_meters !== null ? $att->distance_in_meters.'m' : 'Sinkron Izin/Cuti' }}
+                                                </p>
+                                            </td>
+                                            <td class="py-3.5 px-3">
+                                                <div class="flex flex-wrap items-center gap-1">
+                                                    <x-status-badge :status="$att->status" />
+                                                    @if ($att->is_missing_clock_out)
+                                                        <span class="inline-flex items-center rounded-full bg-danger-soft border border-danger/35 px-2.5 py-0.5 text-[11px] font-bold text-danger">
+                                                            Tidak Absen Pulang
+                                                        </span>
+                                                    @endif
+                                                </div>
+                                                @if ($att->late_minutes > 0)
+                                                    <span class="block text-[11px] font-bold text-warning mt-0.5">+{{ $att->late_minutes }} mnt</span>
+                                                @endif
+                                            </td>
+                                            <td class="py-3.5 pl-3 text-right whitespace-nowrap">
+                                                <button
+                                                    type="button"
+                                                    @click="openInspect(@js($inspectPayload))"
+                                                    class="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-accent-soft hover:bg-accent px-3.5 py-2 text-xs font-bold text-primary-dark transition cursor-pointer"
+                                                >
+                                                    <x-nav-icon name="camera" class="h-4 w-4 text-accent-strong" aria-hidden="true" />
+                                                    <span>Foto &amp; GPS</span>
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+
+                        @if ($monitoredAttendances->hasPages())
+                            <div class="pt-4 border-t border-border">
+                                {{ $monitoredAttendances->links() }}
+                            </div>
+                        @endif
+                    @endif
+                </div>
+
+                <div x-show="activeTab === 'missing'" x-cloak>
+                    @if ($notCheckedInUsers->isEmpty())
+                        <div class="rounded-xl bg-success-soft p-6 text-center text-xs font-bold text-success">
+                            Seluruh karyawan aktif sudah tercatat kehadiran atau izinnya pada tanggal ini.
+                        </div>
+                    @else
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            @foreach ($notCheckedInUsers as $missingUser)
+                                <div class="rounded-xl border border-border bg-surface-subtle p-3.5 flex items-center justify-between gap-3">
+                                    <div>
+                                        <p class="text-xs font-bold text-primary-dark">{{ $missingUser->name }}</p>
+                                        <p class="text-xs text-ink-muted">{{ $missingUser->employee_code }} &middot; {{ $missingUser->division }}</p>
+                                    </div>
+                                    <span class="rounded-full bg-primary-soft px-2.5 py-1 text-[11px] font-bold text-primary-dark">Belum Absen</span>
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
+                </div>
+            </div>
+        </div>
+
+        {{-- Right Sidebar Column (4/12) --}}
+        <div class="xl:col-span-4 space-y-6">
+            @include('admin.partials.calendar-card')
+
+            <div class="rounded-2xl bg-accent p-6 border border-accent-hover">
+                <span class="inline-flex items-center rounded-lg bg-surface px-3 py-1 text-xs font-bold text-primary-dark">
+                    Approval HRD
+                </span>
+                <h3 class="mt-3 text-lg font-bold leading-snug text-primary-dark">
+                    {{ $stats['pending_leaves'] }} pengajuan izin dan cuti menunggu keputusan
+                </h3>
+                <p class="mt-2 text-xs leading-relaxed text-primary-dark">
+                    Setiap persetujuan akan langsung mensinkronkan catatan kehadiran karyawan pada tanggal terkait.
+                </p>
+
+                @if ($pendingLeaves->isNotEmpty())
+                    <div class="mt-4 space-y-2">
+                        @foreach ($pendingLeaves->take(2) as $leave)
+                            <div class="rounded-xl bg-surface px-3.5 py-2.5 text-xs border border-border">
+                                <div class="flex items-center justify-between font-bold text-primary-dark">
+                                    <span>{{ $leave->user?->name }}</span>
+                                    <span class="text-[11px] text-accent-strong">{{ $leave->type->label() }}</span>
+                                </div>
+                                <p class="text-xs text-ink-muted mt-0.5">
+                                    {{ $leave->start_date->format('d M') }} - {{ $leave->end_date->format('d M Y') }} ({{ $leave->totalDays() }} hari)
+                                </p>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+
+                <a
+                    href="{{ route('admin.leaves.index') }}"
+                    class="mt-5 inline-flex items-center justify-center min-h-[44px] rounded-xl bg-dark-cta hover:bg-primary-dark px-5 py-2.5 text-xs font-bold text-white transition"
+                >
+                    Tinjau Pengajuan
+                </a>
+            </div>
+        </div>
+
+        @include('admin.partials.attendance-inspect-modal')
+    </div>
+</x-layouts.app>

@@ -1,0 +1,169 @@
+<x-layouts.app title="Beranda">
+    @php
+    $serverTimestampMs = $today->timestamp * 1000;
+    $hasClockedIn = $todayAttendance !== null && $todayAttendance->clock_in_at !== null;
+    $hasClockedOut = $todayAttendance !== null && $todayAttendance->clock_out_at !== null;
+    @endphp
+
+    <div class="space-y-6">
+        <div class="rounded-3xl bg-primary p-5 sm:p-7 text-white border border-primary-dark/20 relative overflow-hidden">
+            <div class="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                <div class="space-y-3">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="inline-flex items-center rounded-lg bg-white/15 px-3 py-1 text-xs font-semibold text-white">
+                            {{ $user->employee_code }} &middot; {{ $user->division }}
+                        </span>
+                        @if ($user->is_flexible_location)
+                        <span class="inline-flex items-center rounded-lg bg-accent px-3 py-1 text-xs font-bold text-primary-dark">
+                            Tim Lapangan (Lokasi Fleksibel)
+                        </span>
+                        @endif
+                    </div>
+
+                    <div>
+                        <p class="text-sm text-white/90">Selamat bertugas,</p>
+                        <h2 class="text-2xl sm:text-3xl font-bold tracking-tight mt-0.5">{{ $user->name }}</h2>
+                    </div>
+
+                    <div
+                        x-data="serverClock({{ $serverTimestampMs }})"
+                        class="inline-flex flex-wrap items-baseline gap-x-3 gap-y-1 pt-1">
+                        <span class="text-3xl sm:text-4xl font-bold tracking-tight tabular-nums text-accent" x-text="formattedTime">
+                            {{ $today->format('H:i:s') }}
+                        </span>
+                        <span class="text-xs sm:text-sm font-medium text-white/90" x-text="formattedDate">
+                            {{ $today->translatedFormat('l, d F Y') }}
+                        </span>
+                    </div>
+                </div>
+
+                <div class="w-full lg:w-[340px] rounded-2xl bg-primary-dark/45 border border-white/15 p-4 space-y-3.5">
+                    <div class="flex items-start justify-between gap-3">
+                        <div>
+                            <p class="text-xs font-semibold text-white/80">Shift Hari Ini</p>
+                            @if ($todaySchedule?->shift)
+                            <p class="text-sm font-bold text-white mt-0.5">
+                                {{ $todaySchedule->shift->name }} ({{ $todaySchedule->shift->formattedTimeRange() }})
+                            </p>
+                            @else
+                            <p class="text-sm font-semibold text-white mt-0.5">Belum ada jadwal shift</p>
+                            @endif
+                        </div>
+
+                        @if ($todaySchedule?->shift?->is_overnight)
+                        <span class="rounded-lg bg-accent px-2.5 py-0.5 text-[11px] font-bold text-primary-dark">
+                            Lintas Hari
+                        </span>
+                        @endif
+                    </div>
+
+                    <div class="text-xs text-white/90 flex items-center gap-2">
+                        <x-nav-icon name="map-pin" class="h-4 w-4 text-accent shrink-0" aria-hidden="true" />
+                        <span class="truncate">
+                            {{ $user->defaultOffice?->name ?? 'Kantor belum ditetapkan' }}
+                            @if ($user->defaultOffice && ! $user->is_flexible_location)
+                            &middot; Radius {{ $user->defaultOffice->radius_meters }}m
+                            @endif
+                        </span>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2 pt-1 text-center">
+                        <div class="rounded-xl bg-white/12 px-3 py-2">
+                            <span class="block text-[11px] text-white/85">Clock-In</span>
+                            <span class="block text-sm font-bold tabular-nums mt-0.5">
+                                {{ $todayAttendance?->clock_in_at?->format('H:i') ?? '--:--' }}
+                            </span>
+                        </div>
+                        <div class="rounded-xl bg-white/12 px-3 py-2">
+                            <span class="block text-[11px] text-white/85">Clock-Out</span>
+                            <span class="block text-sm font-bold tabular-nums mt-0.5">
+                                {{ $todayAttendance?->clock_out_at?->format('H:i') ?? '--:--' }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <a
+                        href="{{ route('employee.attendance.index') }}"
+                        class="flex w-full min-h-[48px] items-center justify-center gap-2 rounded-xl bg-accent hover:bg-accent-hover px-4 py-3 text-sm font-bold text-primary-dark transition">
+                        <x-nav-icon name="camera" class="h-4.5 w-4.5" aria-hidden="true" />
+                        <span>
+                            @if (! $hasClockedIn)
+                            Buka Halaman Absen Masuk
+                            @elseif (! $hasClockedOut)
+                            Lakukan Absen Pulang
+                            @else
+                            Lihat Status Absensi Hari Ini
+                            @endif
+                        </span>
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+                <p class="text-xs font-semibold text-ink-muted">Hadir Bulan Ini</p>
+                <p class="mt-1.5 text-2xl font-bold text-primary-dark tabular-nums">{{ $monthlySummary['present'] }}</p>
+            </div>
+            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+                <p class="text-xs font-semibold text-ink-muted">Terlambat</p>
+                <p class="mt-1.5 text-2xl font-bold text-warning tabular-nums">{{ $monthlySummary['late'] }}</p>
+            </div>
+            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+                <p class="text-xs font-semibold text-ink-muted">Total Menit Telat</p>
+                <p class="mt-1.5 text-2xl font-bold text-primary-dark tabular-nums">{{ $monthlySummary['total_late_minutes'] }} <span class="text-xs font-medium text-ink-muted">mnt</span></p>
+            </div>
+            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+                <p class="text-xs font-semibold text-ink-muted">Izin Menunggu</p>
+                <p class="mt-1.5 text-2xl font-bold text-accent-strong tabular-nums">{{ $monthlySummary['pending_leaves'] }}</p>
+            </div>
+        </div>
+
+        <div class="rounded-2xl bg-surface p-5 sm:p-6 shadow-card border border-border">
+            <div class="flex items-center justify-between gap-2 mb-4">
+                <div>
+                    <h3 class="text-base font-bold text-primary-dark">Riwayat Absensi Terakhir</h3>
+                    <p class="text-xs text-ink-muted mt-0.5">5 catatan kehadiran terakhir Anda</p>
+                </div>
+                <a href="{{ route('employee.attendance.history') }}" class="inline-flex items-center min-h-[44px] px-2 text-xs font-bold text-primary-dark hover:text-accent-strong underline underline-offset-2 transition">
+                    Lihat Semua
+                </a>
+            </div>
+
+            @if ($recentAttendances->isEmpty())
+            <div class="rounded-xl bg-surface-muted p-6 text-center space-y-2 border border-border">
+                <p class="text-sm font-bold text-primary-dark">Belum ada catatan absensi Anda.</p>
+                <p class="text-xs text-ink-muted">Lakukan absen masuk melalui halaman Absensi untuk mulai mencatat kehadiran.</p>
+            </div>
+            @else
+            <div class="divide-y divide-border">
+                @foreach ($recentAttendances as $record)
+                <div class="py-3.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                    <div>
+                        <p class="text-sm font-bold text-primary-dark">
+                            {{ $record->work_date->translatedFormat('l, d M Y') }}
+                        </p>
+                        <p class="text-xs text-ink-muted mt-0.5 tabular-nums">
+                            Masuk {{ $record->clock_in_at?->format('H:i') ?? '--:--' }}
+                            &middot; Pulang {{ $record->clock_out_at?->format('H:i') ?? ($record->is_missing_clock_out ? 'Tidak Absen Pulang' : '--:--') }}
+                            @if ($record->formattedWorkDuration())
+                            &middot; {{ $record->formattedWorkDuration() }}
+                            @endif
+                        </p>
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                        <x-status-badge :status="$record->status" />
+                        @if ($record->is_missing_clock_out)
+                        <span class="inline-flex items-center rounded-full bg-danger-soft border border-danger/35 px-2.5 py-0.5 text-[11px] font-bold text-danger">
+                            Tidak Absen Pulang
+                        </span>
+                        @endif
+                    </div>
+                </div>
+                @endforeach
+            </div>
+            @endif
+        </div>
+    </div>
+</x-layouts.app>

@@ -1,0 +1,126 @@
+<?php
+
+namespace App\Exports;
+
+use App\Models\Attendance;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
+use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Database\Query\Builder;
+use Maatwebsite\Excel\Concerns\FromQuery;
+use Maatwebsite\Excel\Concerns\ShouldAutoSize;
+use Maatwebsite\Excel\Concerns\WithCustomChunkSize;
+use Maatwebsite\Excel\Concerns\WithHeadings;
+use Maatwebsite\Excel\Concerns\WithMapping;
+use Maatwebsite\Excel\Concerns\WithStyles;
+use Maatwebsite\Excel\Concerns\WithTitle;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
+
+/**
+ * Streams daily attendance records in chunks to avoid loading full periods into memory.
+ *
+ * @implements WithMapping<Attendance>
+ */
+class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCustomChunkSize, WithHeadings, WithMapping, WithStyles, WithTitle
+{
+    /**
+     * @param  EloquentBuilder<Attendance>  $detailQuery
+     */
+    public function __construct(
+        private readonly EloquentBuilder $detailQuery,
+    ) {}
+
+    public function title(): string
+    {
+        return 'Detail Kehadiran';
+    }
+
+    public function query(): Builder|EloquentBuilder|Relation
+    {
+        return $this->detailQuery;
+    }
+
+    public function chunkSize(): int
+    {
+        return 500;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function headings(): array
+    {
+        return [
+            'Tanggal Kerja',
+            'Kode Karyawan',
+            'Nama Karyawan',
+            'Divisi',
+            'Shift',
+            'Lokasi Kantor',
+            'Clock-In (WIB)',
+            'Clock-Out (WIB)',
+            'Durasi Kerja',
+            'Telat (Menit)',
+            'Jarak (Meter)',
+            'Status',
+            'Status Pulang',
+            'Total Denda (Rp)',
+            'Flag Anomali',
+            'Alasan Flag',
+        ];
+    }
+
+    /**
+     * @param  Attendance  $row
+     * @return list<mixed>
+     */
+    public function map(mixed $row): array
+    {
+        $clockOutLabel = $row->clock_out_at?->format('Y-m-d H:i:s')
+            ?? ($row->is_missing_clock_out ? 'Tidak Absen Pulang' : '-');
+
+        $clockOutStatus = match (true) {
+            $row->is_missing_clock_out => 'Tidak Absen Pulang',
+            $row->clock_out_at !== null => 'Sudah Pulang',
+            $row->clock_in_at !== null => 'Belum Pulang',
+            default => '-',
+        };
+
+        $penaltyAmount = (int) round((float) $row->penalties->sum('amount'));
+
+        return [
+            $row->work_date->format('Y-m-d'),
+            $row->user?->employee_code ?? '-',
+            $row->user?->name ?? '-',
+            $row->user?->division ?? '-',
+            $row->shift?->name ?? '-',
+            $row->office?->name ?? '-',
+            $row->clock_in_at?->format('Y-m-d H:i:s') ?? '-',
+            $clockOutLabel,
+            $row->formattedWorkDuration() ?? ($row->is_missing_clock_out ? 'Tidak Absen Pulang' : '-'),
+            $row->late_minutes,
+            $row->distance_in_meters ?? '-',
+            $row->status->label(),
+            $clockOutStatus,
+            $penaltyAmount,
+            $row->is_flagged ? 'YA' : 'TIDAK',
+            $row->flag_reason ?? '-',
+        ];
+    }
+
+    /**
+     * @return array<int|string, array<string, mixed>>|null
+     */
+    public function styles(Worksheet $sheet): ?array
+    {
+        return [
+            1 => [
+                'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
+                'fill' => [
+                    'fillType' => Fill::FILL_SOLID,
+                    'startColor' => ['rgb' => '4A5578'],
+                ],
+            ],
+        ];
+    }
+}

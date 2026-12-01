@@ -1,0 +1,163 @@
+<?php
+
+namespace App\Http\Controllers\Employee;
+
+use App\Enums\AttendanceStatus;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Employee\ClockInRequest;
+use App\Http\Requests\Employee\ClockOutRequest;
+use App\Services\AttendanceService;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
+
+class AttendanceController extends Controller
+{
+    public function __construct(
+        private readonly AttendanceService $attendanceService,
+    ) {}
+
+    public function index(Request $request): View
+    {
+        $user = $request->user();
+        $user->loadMissing('defaultOffice');
+        $now = CarbonImmutable::now(config('app.timezone', 'Asia/Jakarta'));
+
+        $openSession = $this->attendanceService->findActiveOpenSession($user, $now);
+
+        $office = null;
+        try {
+            $office = $openSession?->office ?? $this->attendanceService->resolveOfficeLocation($user);
+        } catch (ValidationException) {
+            $office = null;
+        }
+
+        $shiftContext = null;
+        try {
+            $shiftContext = $this->attendanceService->resolveShiftContextForClockIn($user, $now);
+        } catch (ValidationException) {
+            $shiftContext = null;
+        }
+
+        $activeAttendance = $openSession ?? (
+            $shiftContext !== null
+                ? $user->attendances()->with(['office', 'shift'])->forDate($shiftContext['work_date'])->first()
+                : null
+        );
+
+        $activeShift = $openSession?->shift ?? $shiftContext['shift'] ?? null;
+
+        $mode = 'completed';
+        if ($openSession !== null) {
+            $mode = 'clock_out';
+        } elseif ($activeAttendance === null || $activeAttendance->clock_in_at === null) {
+            $mode = 'clock_in';
+        }
+
+        $workDate = $openSession?->work_date
+            ?? ($shiftContext !== null ? CarbonImmutable::parse($shiftContext['work_date'], config('app.timezone', 'Asia/Jakarta')) : $now);
+
+        return view('employee.attendance.index', [
+            'user' => $user,
+            'now' => $now,
+            'office' => $office,
+            'shift' => $activeShift,
+            'workDate' => $workDate,
+            'activeAttendance' => $activeAttendance,
+            'mode' => $mode,
+        ]);
+    }
+
+    public function clockIn(ClockInRequest $request): JsonResponse
+    {
+        $attendance = $this->attendanceService->clockIn(
+            user: $request->user(),
+            latitude: (float) $request->validated('latitude'),
+            longitude: (float) $request->validated('longitude'),
+            accuracy: (float) $request->validated('accuracy'),
+            photo: $request->file('photo'),
+            ipAddress: $request->ip(),
+            userAgent: $request->userAgent(),
+        );
+
+        return response()->json([
+            'message' => 'Absensi masuk berhasil dicatat.',
+            'data' => [
+                'id' => $attendance->id,
+                'work_date' => $attendance->work_date->toDateString(),
+                'clock_in_at' => $attendance->clock_in_at?->format('H:i:s'),
+                'status' => $attendance->status->value,
+                'status_label' => $attendance->status->label(),
+                'late_minutes' => $attendance->late_minutes,
+                'distance_in_meters' => $attendance->distance_in_meters,
+                'office_name' => $attendance->office?->name,
+                'shift_name' => $attendance->shift?->name,
+                'photo_in_url' => $attendance->photoInUrl(),
+                'is_flagged' => $attendance->is_flagged,
+            ],
+        ], 201);
+    }
+
+    public function clockOut(ClockOutRequest $request): JsonResponse
+    {
+        $attendance = $this->attendanceService->clockOut(
+            user: $request->user(),
+            latitude: (float) $request->validated('latitude'),
+            longitude: (float) $request->validated('longitude'),
+            accuracy: (float) $request->validated('accuracy'),
+            photo: $request->file('photo'),
+        );
+
+        return response()->json([
+            'message' => 'Absensi pulang berhasil dicatat.',
+            'data' => [
+                'id' => $attendance->id,
+                'work_date' => $attendance->work_date->toDateString(),
+                'clock_in_at' => $attendance->clock_in_at?->format('H:i:s'),
+                'clock_out_at' => $attendance->clock_out_at?->format('H:i:s'),
+                'work_duration' => $attendance->formattedWorkDuration(),
+                'photo_out_url' => $attendance->photoOutUrl(),
+            ],
+        ], 200);
+    }
+
+    public function history(Request $request): View
+    {
+        $user = $request->user();
+        $monthParam = (string) $request->query('month', now()->format('Y-m'));
+        $timezone = config('app.timezone', 'Asia/Jakarta');
+
+        try {
+            $selectedMonth = CarbonImmutable::createFromFormat('Y-m', $monthParam, $timezone)->startOfMonth();
+        } catch (\Throwable) {
+            $selectedMonth = CarbonImmutable::now($timezone)->startOfMonth();
+        }
+
+        $attendances = $user->attendances()
+            ->with(['office:id,name', 'shift:id,name'])
+            ->betweenDates($selectedMonth->startOfMonth(), $selectedMonth->endOfMonth())
+            ->orderByDesc('work_date')
+            ->orderByDesc('clock_in_at')
+            ->get();
+
+        $totalWorkMinutes = (int) $attendances->sum(fn ($att): int => $att->workDurationMinutes() ?? 0);
+
+        return view('employee.attendance.history', [
+            'selectedMonth' => $selectedMonth,
+            'monthInputValue' => $selectedMonth->format('Y-m'),
+            'attendances' => $attendances,
+            'summary' => [
+                'total_days' => $attendances->whereIn('status', [
+                    AttendanceStatus::Present,
+                    AttendanceStatus::Late,
+                    AttendanceStatus::FieldDuty,
+                ])->count(),
+                'late_days' => $attendances->where('status', AttendanceStatus::Late)->count(),
+                'total_late_minutes' => (int) $attendances->sum('late_minutes'),
+                'formatted_total_hours' => sprintf('%dj %dm', intdiv($totalWorkMinutes, 60), $totalWorkMinutes % 60),
+            ],
+        ]);
+    }
+}

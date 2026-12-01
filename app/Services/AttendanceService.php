@@ -1,0 +1,381 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\AttendanceStatus;
+use App\Models\Attendance;
+use App\Models\OfficeLocation;
+use App\Models\Shift;
+use App\Models\User;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Throwable;
+
+class AttendanceService
+{
+    public const float MAX_ACCURACY_METERS = 100.0;
+
+    public const int OVERNIGHT_WINDOW_HOURS = 16;
+
+    public const int ANTI_FRAUD_WINDOW_MINUTES = 5;
+
+    public const string ANTI_FRAUD_REASON = 'Indikasi titip absen (perangkat sama)';
+
+    public function __construct(
+        private readonly GeofenceService $geofenceService,
+        private readonly AttendancePhotoService $photoService,
+        private readonly PenaltyService $penaltyService,
+    ) {}
+
+    /**
+     * @return array{work_date: string, shift: Shift}
+     *
+     * @throws ValidationException
+     */
+    public function resolveShiftContextForClockIn(User $user, ?CarbonInterface $now = null): array
+    {
+        $moment = CarbonImmutable::instance($now ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
+        $yesterdayDate = $moment->subDay()->toDateString();
+        $todayDate = $moment->toDateString();
+
+        // Single query fetches both yesterday's overnight candidate and today's shift.
+        $schedules = $user->shiftSchedules()
+            ->with('shift')
+            ->whereIn('work_date', [$yesterdayDate, $todayDate])
+            ->get()
+            ->keyBy(fn ($schedule): string => $schedule->work_date->toDateString());
+
+        $yesterdaySchedule = $schedules->get($yesterdayDate);
+
+        if ($yesterdaySchedule?->shift !== null && $yesterdaySchedule->shift->is_overnight) {
+            $overnightEndAt = CarbonImmutable::parse(
+                $todayDate.' '.$yesterdaySchedule->shift->end_time,
+                $moment->getTimezone()
+            );
+
+            $hasYesterdayAttendance = $user->attendances()->forDate($yesterdayDate)->exists();
+
+            if (! $hasYesterdayAttendance && $moment->lessThanOrEqualTo($overnightEndAt)) {
+                return [
+                    'work_date' => $yesterdayDate,
+                    'shift' => $yesterdaySchedule->shift,
+                ];
+            }
+        }
+
+        $todaySchedule = $schedules->get($todayDate);
+
+        $shift = $todaySchedule?->shift
+            ?? Shift::query()->where('name', 'Reguler')->first()
+            ?? Shift::query()->orderBy('id')->first();
+
+        if ($shift === null) {
+            throw ValidationException::withMessages([
+                'shift' => 'Master shift kerja belum tersedia. Hubungi HRD atau Admin.',
+            ]);
+        }
+
+        return [
+            'work_date' => $todayDate,
+            'shift' => $shift,
+        ];
+    }
+
+    public function findActiveOpenSession(User $user, ?CarbonInterface $now = null): ?Attendance
+    {
+        return $user->attendances()
+            ->with(['office', 'shift'])
+            ->openWithinHours(self::OVERNIGHT_WINDOW_HOURS, $now ?? now())
+            ->first();
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    public function resolveOfficeLocation(User $user): OfficeLocation
+    {
+        $user->loadMissing('defaultOffice');
+
+        if ($user->defaultOffice !== null && $user->defaultOffice->is_active) {
+            return $user->defaultOffice;
+        }
+
+        $fallbackOffice = OfficeLocation::query()->active()->orderBy('id')->first();
+
+        if ($fallbackOffice === null) {
+            throw ValidationException::withMessages([
+                'office' => 'Belum ada lokasi kantor aktif yang dikonfigurasi. Hubungi Admin.',
+            ]);
+        }
+
+        return $fallbackOffice;
+    }
+
+    public function calculateLateMinutes(Shift $shift, string $workDate, CarbonInterface $clockInAt): int
+    {
+        $timezone = config('app.timezone', 'Asia/Jakarta');
+        $actualClockIn = CarbonImmutable::instance($clockInAt)->setTimezone($timezone);
+        $shiftStartAt = CarbonImmutable::parse($workDate.' '.$shift->start_time, $timezone);
+        $toleranceDeadline = $shiftStartAt->addMinutes($shift->late_tolerance_minutes);
+
+        if ($actualClockIn->lessThanOrEqualTo($toleranceDeadline)) {
+            return 0;
+        }
+
+        return (int) ceil($toleranceDeadline->diffInSeconds($actualClockIn) / 60);
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    public function clockIn(
+        User $user,
+        float $latitude,
+        float $longitude,
+        float $accuracy,
+        UploadedFile $photo,
+        ?string $ipAddress,
+        ?string $userAgent,
+        ?CarbonInterface $serverNow = null
+    ): Attendance {
+        $now = CarbonImmutable::instance($serverNow ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
+
+        $this->assertAcceptableAccuracy($accuracy);
+
+        $office = $this->resolveOfficeLocation($user);
+        $geofence = $this->geofenceService->evaluate($user, $office, $latitude, $longitude);
+
+        if (! $geofence['allowed']) {
+            throw ValidationException::withMessages([
+                'location' => "Anda berada {$geofence['distance_meters']} meter dari {$office->name} (maksimal radius {$geofence['radius_meters']} meter). Absensi ditolak.",
+            ]);
+        }
+
+        $shiftContext = $this->resolveShiftContextForClockIn($user, $now);
+        $workDate = $shiftContext['work_date'];
+        $shift = $shiftContext['shift'];
+        $lateMinutes = $this->calculateLateMinutes($shift, $workDate, $now);
+
+        $status = ($user->is_flexible_location && ! $geofence['within_radius'])
+            ? AttendanceStatus::FieldDuty
+            : ($lateMinutes > 0 ? AttendanceStatus::Late : AttendanceStatus::Present);
+
+        $normalizedIp = $ipAddress !== null ? trim($ipAddress) : null;
+        $normalizedDevice = $userAgent !== null ? Str::limit(trim($userAgent), 512, '') : null;
+
+        $storedPhotoPath = $this->photoService->storeWebp($photo, $now);
+
+        try {
+            $attendance = DB::transaction(function () use (
+                $user,
+                $office,
+                $shift,
+                $workDate,
+                $now,
+                $latitude,
+                $longitude,
+                $accuracy,
+                $geofence,
+                $storedPhotoPath,
+                $lateMinutes,
+                $status,
+                $normalizedDevice,
+                $normalizedIp
+            ): Attendance {
+                // Serialize concurrent clock-in requests from the same employee.
+                User::query()->whereKey($user->id)->lockForUpdate()->first();
+
+                if ($this->findActiveOpenSession($user, $now) !== null) {
+                    throw ValidationException::withMessages([
+                        'attendance' => 'Anda masih memiliki sesi absensi masuk yang belum pulang. Lakukan absen pulang terlebih dahulu.',
+                    ]);
+                }
+
+                $existingAttendance = $user->attendances()->forDate($workDate)->first();
+
+                if ($existingAttendance !== null && $existingAttendance->clock_in_at !== null) {
+                    throw ValidationException::withMessages([
+                        'attendance' => 'Anda sudah melakukan absensi masuk untuk tanggal kerja hari ini.',
+                    ]);
+                }
+
+                if ($existingAttendance !== null && $existingAttendance->status === AttendanceStatus::Absent) {
+                    throw ValidationException::withMessages([
+                        'attendance' => 'Status kehadiran Anda pada tanggal ini tercatat izin atau cuti yang disetujui.',
+                    ]);
+                }
+
+                $flagResult = $this->detectAndFlagSharedDevice($user, $normalizedIp, $normalizedDevice, $now);
+
+                $created = Attendance::query()->create([
+                    'user_id' => $user->id,
+                    'office_id' => $office->id,
+                    'shift_id' => $shift->id,
+                    'work_date' => $workDate,
+                    'clock_in_at' => $now,
+                    'lat_in' => $latitude,
+                    'lng_in' => $longitude,
+                    'accuracy_in' => $accuracy,
+                    'distance_in_meters' => $geofence['distance_meters'],
+                    'photo_in_path' => $storedPhotoPath,
+                    'late_minutes' => $lateMinutes,
+                    'status' => $status,
+                    'device_info' => $normalizedDevice,
+                    'ip_address' => $normalizedIp,
+                    'is_flagged' => $flagResult['is_flagged'],
+                    'flag_reason' => $flagResult['flag_reason'],
+                ]);
+
+                if ($created->late_minutes > 0) {
+                    $this->penaltyService->recordLatePenalty($created);
+                }
+
+                return $created->load(['office', 'shift']);
+            });
+
+            if ($attendance->is_flagged) {
+                Cache::forget('admin.nav.badges');
+            }
+
+            return $attendance;
+        } catch (UniqueConstraintViolationException) {
+            $this->photoService->deleteQuietly($storedPhotoPath);
+
+            throw ValidationException::withMessages([
+                'attendance' => 'Absensi masuk untuk tanggal kerja ini sudah tercatat.',
+            ]);
+        } catch (Throwable $exception) {
+            $this->photoService->deleteQuietly($storedPhotoPath);
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * Flexible Clock-Out: allowed anytime after Clock-In with no minimum work duration or early-departure penalty.
+     *
+     * @throws ValidationException
+     */
+    public function clockOut(
+        User $user,
+        float $latitude,
+        float $longitude,
+        float $accuracy,
+        UploadedFile $photo,
+        ?CarbonInterface $serverNow = null
+    ): Attendance {
+        $now = CarbonImmutable::instance($serverNow ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
+
+        $this->assertAcceptableAccuracy($accuracy);
+
+        $openAttendance = $this->findActiveOpenSession($user, $now);
+
+        if ($openAttendance === null) {
+            throw ValidationException::withMessages([
+                'attendance' => 'Tidak ditemukan sesi absensi masuk yang masih aktif dalam 16 jam terakhir.',
+            ]);
+        }
+
+        $office = $openAttendance->office ?? $this->resolveOfficeLocation($user);
+        $geofence = $this->geofenceService->evaluate($user, $office, $latitude, $longitude);
+
+        if (! $geofence['allowed']) {
+            throw ValidationException::withMessages([
+                'location' => "Anda berada {$geofence['distance_meters']} meter dari {$office->name} (maksimal radius {$geofence['radius_meters']} meter). Absen pulang ditolak.",
+            ]);
+        }
+
+        $storedPhotoPath = $this->photoService->storeWebp($photo, $now);
+
+        try {
+            return DB::transaction(function () use ($openAttendance, $now, $latitude, $longitude, $storedPhotoPath): Attendance {
+                $locked = Attendance::query()->whereKey($openAttendance->id)->lockForUpdate()->firstOrFail();
+
+                if ($locked->clock_out_at !== null) {
+                    throw ValidationException::withMessages([
+                        'attendance' => 'Sesi absensi pulang sudah tercatat sebelumnya.',
+                    ]);
+                }
+
+                if ($locked->is_missing_clock_out) {
+                    throw ValidationException::withMessages([
+                        'attendance' => 'Sesi absensi sebelumnya sudah ditandai tidak absen pulang saat ganti hari.',
+                    ]);
+                }
+
+                $locked->update([
+                    'clock_out_at' => $now,
+                    'lat_out' => $latitude,
+                    'lng_out' => $longitude,
+                    'photo_out_path' => $storedPhotoPath,
+                ]);
+
+                return $locked->fresh(['office', 'shift']);
+            });
+        } catch (Throwable $exception) {
+            $this->photoService->deleteQuietly($storedPhotoPath);
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * Flag both accounts when two distinct users clock in with identical IP and User-Agent under 5 minutes apart.
+     *
+     * @return array{is_flagged: bool, flag_reason: ?string}
+     */
+    private function detectAndFlagSharedDevice(
+        User $user,
+        ?string $ipAddress,
+        ?string $deviceInfo,
+        CarbonImmutable $now
+    ): array {
+        if ($ipAddress === null || $ipAddress === '' || $deviceInfo === null || $deviceInfo === '') {
+            return ['is_flagged' => false, 'flag_reason' => null];
+        }
+
+        $suspiciousPeers = Attendance::query()
+            ->where('user_id', '!=', $user->id)
+            ->where('ip_address', $ipAddress)
+            ->where('device_info', $deviceInfo)
+            ->whereNotNull('clock_in_at')
+            ->where('clock_in_at', '>', $now->subMinutes(self::ANTI_FRAUD_WINDOW_MINUTES))
+            ->where('clock_in_at', '<=', $now)
+            ->get(['id']);
+
+        if ($suspiciousPeers->isEmpty()) {
+            return ['is_flagged' => false, 'flag_reason' => null];
+        }
+
+        Attendance::query()
+            ->whereIn('id', $suspiciousPeers->pluck('id'))
+            ->where('is_flagged', false)
+            ->update([
+                'is_flagged' => true,
+                'flag_reason' => self::ANTI_FRAUD_REASON,
+            ]);
+
+        return [
+            'is_flagged' => true,
+            'flag_reason' => self::ANTI_FRAUD_REASON,
+        ];
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function assertAcceptableAccuracy(float $accuracy): void
+    {
+        if ($accuracy > self::MAX_ACCURACY_METERS) {
+            throw ValidationException::withMessages([
+                'accuracy' => 'Akurasi GPS terlalu rendah ('.round($accuracy).' meter, maksimal 100 meter). Pindah ke area terbuka lalu muat ulang lokasi.',
+            ]);
+        }
+    }
+}

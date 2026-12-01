@@ -1,0 +1,410 @@
+@props(['title' => 'Dashboard'])
+
+@php
+    $user = auth()->user();
+    $isManagement = $user?->isManagement() ?? false;
+    $serverTimestampMs = now()->timestamp * 1000;
+    $pendingCount = (int) ($pendingLeavesBadge ?? 0);
+    $flaggedCount = (int) ($flaggedBadge ?? 0);
+    $activePenaltiesCount = (int) ($activePenaltiesBadge ?? 0);
+
+    $initials = collect(explode(' ', trim((string) ($user?->name ?? 'U'))))
+        ->filter()
+        ->take(2)
+        ->map(fn (string $part): string => strtoupper(mb_substr($part, 0, 1)))
+        ->implode('');
+
+    $navItems = $isManagement
+        ? [
+            ['label' => 'Dashboard', 'route' => 'admin.dashboard', 'active' => 'admin.dashboard', 'icon' => 'dashboard'],
+            ['label' => 'Karyawan', 'route' => 'admin.employees.index', 'active' => 'admin.employees.*', 'icon' => 'users'],
+            ['label' => 'Lokasi Kantor', 'route' => 'admin.offices.index', 'active' => 'admin.offices.*', 'icon' => 'map-pin'],
+            ['label' => 'Master Shift', 'route' => 'admin.shifts.index', 'active' => 'admin.shifts.*', 'icon' => 'clock'],
+            ['label' => 'Jadwal Shift', 'route' => 'admin.schedules.index', 'active' => 'admin.schedules.*', 'icon' => 'calendar'],
+            ['label' => 'Manajemen Cuti', 'route' => 'admin.leaves.index', 'active' => 'admin.leaves.*', 'icon' => 'check-circle', 'badge' => $pendingCount],
+            ['label' => 'Denda & Pelanggaran', 'route' => 'admin.penalties.index', 'active' => 'admin.penalties.*', 'icon' => 'banknote', 'badge' => $activePenaltiesCount],
+            ['label' => 'Rekap Laporan', 'route' => 'admin.reports.index', 'active' => 'admin.reports.*', 'icon' => 'file-text'],
+        ]
+        : [
+            ['label' => 'Beranda', 'route' => 'employee.dashboard', 'active' => 'employee.dashboard', 'icon' => 'dashboard'],
+            ['label' => 'Absensi', 'route' => 'employee.attendance.index', 'active' => 'employee.attendance.index', 'icon' => 'camera'],
+            ['label' => 'Riwayat', 'route' => 'employee.attendance.history', 'active' => 'employee.attendance.history', 'icon' => 'history'],
+            ['label' => 'Cuti & Izin', 'route' => 'employee.leaves.index', 'active' => 'employee.leaves.*', 'icon' => 'calendar-plus'],
+            ['label' => 'Riwayat Denda', 'route' => 'employee.penalties.index', 'active' => 'employee.penalties.*', 'icon' => 'banknote'],
+        ];
+@endphp
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>{{ $title }} | {{ config('app.name') }}</title>
+    @fonts
+    @stack('head-scripts')
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
+</head>
+<body
+    class="min-h-screen bg-canvas text-ink antialiased selection:bg-accent/40 selection:text-primary-dark"
+    x-data="{ mobileDrawerOpen: false, profileMenuOpen: false }"
+    @keydown.escape.window="mobileDrawerOpen = false; profileMenuOpen = false"
+>
+    <a
+        href="#main-content"
+        class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-xl focus:bg-primary focus:px-4 focus:py-2.5 focus:text-xs focus:font-bold focus:text-white"
+    >
+        Lompat ke konten utama
+    </a>
+
+    <div class="min-h-screen flex">
+        <aside class="hidden lg:flex lg:flex-col lg:w-[248px] lg:fixed lg:inset-y-0 lg:left-0 bg-surface border-r border-border z-30">
+            <div class="h-[76px] px-6 flex items-center gap-3">
+                <a href="{{ route('home') }}" class="flex items-center gap-2.5 min-h-[44px]">
+                    <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-accent-soft border border-accent/50">
+                        <svg class="h-5 w-5 text-accent-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10Z" />
+                            <circle cx="12" cy="11" r="2.2" fill="currentColor" />
+                        </svg>
+                    </span>
+                    <div>
+                        <span class="block text-[16px] font-bold tracking-tight text-primary-dark leading-none">
+                            ABSENSI<span class="text-accent-strong">.</span>
+                        </span>
+                        <span class="block text-[11px] font-semibold text-ink-muted mt-0.5">
+                            {{ $isManagement ? 'HRD & Admin' : 'Portal Karyawan' }}
+                        </span>
+                    </div>
+                </a>
+            </div>
+
+            <nav class="flex-1 px-4 py-4 space-y-1.5 overflow-y-auto" aria-label="Menu Utama">
+                @foreach ($navItems as $item)
+                    @php $isActive = request()->routeIs($item['active']); @endphp
+                    <a
+                        href="{{ route($item['route']) }}"
+                        @if ($isActive) aria-current="page" @endif
+                        @class([
+                            'relative flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 min-h-[44px] text-sm font-medium transition',
+                            'bg-accent-soft text-primary-dark font-semibold' => $isActive,
+                            'text-ink-muted hover:bg-surface-muted hover:text-primary-dark' => ! $isActive,
+                        ])
+                    >
+                        <span class="flex items-center gap-3">
+                            <span @class([
+                                'flex h-8 w-8 items-center justify-center rounded-lg transition',
+                                'bg-surface text-accent-strong border border-accent/40' => $isActive,
+                                'text-ink-muted' => ! $isActive,
+                            ])>
+                                <x-nav-icon :name="$item['icon']" class="h-[18px] w-[18px]" aria-hidden="true" />
+                            </span>
+                            <span>{{ $item['label'] }}</span>
+                        </span>
+
+                        @if (! empty($item['badge']))
+                            <span class="rounded-full bg-accent px-2 py-0.5 text-[11px] font-bold text-primary-dark">
+                                {{ $item['badge'] }}
+                            </span>
+                        @endif
+
+                        @if ($isActive)
+                            <span class="absolute right-0 top-2 bottom-2 w-1 rounded-l-full bg-primary" aria-hidden="true"></span>
+                        @endif
+                    </a>
+                @endforeach
+            </nav>
+
+            <div class="p-4 border-t border-border">
+                <div class="rounded-xl bg-surface-muted p-3 mb-2.5">
+                    <p class="text-xs font-bold text-primary-dark truncate">{{ $user?->employee_code }}</p>
+                    <p class="text-xs text-ink-muted truncate">{{ $user?->division }}</p>
+                </div>
+
+                <form method="POST" action="{{ route('logout') }}">
+                    @csrf
+                    <button
+                        type="submit"
+                        class="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 min-h-[44px] text-sm font-semibold text-ink-muted hover:bg-danger-soft hover:text-danger transition cursor-pointer"
+                    >
+                        <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                            <polyline points="16 17 21 12 16 7" />
+                            <line x1="21" x2="9" y1="12" y2="12" />
+                        </svg>
+                        <span>Keluar</span>
+                    </button>
+                </form>
+            </div>
+        </aside>
+
+        <div class="flex-1 flex flex-col min-w-0 lg:pl-[248px]">
+            <header class="sticky top-0 z-20 h-[64px] lg:h-[76px] bg-surface border-b border-border px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                    <a href="{{ route('home') }}" class="lg:hidden flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft border border-accent/50" aria-label="Beranda Absensi">
+                        <svg class="h-5 w-5 text-accent-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10Z" />
+                            <circle cx="12" cy="11" r="2.2" fill="currentColor" />
+                        </svg>
+                    </a>
+                    <div class="min-w-0">
+                        <h1 class="text-base sm:text-xl font-bold tracking-tight text-primary-dark truncate">
+                            {{ $title }}
+                        </h1>
+                        <p class="lg:hidden text-xs text-ink-muted truncate">
+                            {{ $user?->name }} &middot; {{ $user?->role?->label() }}
+                        </p>
+                    </div>
+                </div>
+
+                <div class="hidden md:flex flex-1 max-w-md justify-center">
+                    @if ($isManagement)
+                        <form action="{{ route('admin.dashboard') }}" method="GET" class="relative w-full">
+                            <label for="topbar-search" class="sr-only">Cari karyawan atau divisi</label>
+                            <svg class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <circle cx="11" cy="11" r="8" />
+                                <path d="m21 21-4.3-4.3" />
+                            </svg>
+                            <input
+                                id="topbar-search"
+                                type="search"
+                                name="q"
+                                value="{{ request('q') }}"
+                                placeholder="Cari nama karyawan atau divisi"
+                                class="w-full rounded-xl bg-surface-muted border border-border pl-10 pr-4 py-2.5 text-sm text-ink placeholder:text-ink-subtle focus:bg-surface focus:border-primary transition"
+                            >
+                        </form>
+                    @endif
+                </div>
+
+                <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+                    <div
+                        x-data="serverClock({{ $serverTimestampMs }})"
+                        class="inline-flex items-center gap-1.5 rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs font-semibold text-primary-dark tabular-nums"
+                        title="Waktu Server WIB (Asia/Jakarta)"
+                    >
+                        <span class="h-2 w-2 rounded-full bg-success" aria-hidden="true"></span>
+                        <span x-text="formattedTime">{{ now()->format('H:i:s') }}</span>
+                        <span class="hidden sm:inline text-[11px] font-semibold text-ink-muted">WIB</span>
+                    </div>
+
+                    @if ($isManagement)
+                        <a
+                            href="{{ route('admin.leaves.index') }}"
+                            class="relative hidden sm:flex h-11 w-11 items-center justify-center rounded-xl bg-surface-muted border border-border text-primary-dark hover:bg-primary-soft transition"
+                            aria-label="Notifikasi persetujuan cuti dan anomali ({{ $pendingCount + $flaggedCount }})"
+                        >
+                            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                            </svg>
+                            @if (($pendingCount + $flaggedCount) > 0)
+                                <span class="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent-strong px-1 text-[10px] font-bold text-white">
+                                    {{ $pendingCount + $flaggedCount }}
+                                </span>
+                            @endif
+                        </a>
+                    @endif
+
+                    <div class="relative" @click.outside="profileMenuOpen = false">
+                        <button
+                            type="button"
+                            @click="profileMenuOpen = !profileMenuOpen"
+                            :aria-expanded="profileMenuOpen.toString()"
+                            aria-haspopup="menu"
+                            class="flex items-center gap-2.5 rounded-xl min-h-[44px] pl-1.5 pr-2.5 py-1 hover:bg-surface-muted transition cursor-pointer"
+                        >
+                            <span class="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">
+                                {{ $initials }}
+                            </span>
+                            <span class="hidden sm:block text-left leading-tight">
+                                <span class="block text-sm font-semibold text-primary-dark max-w-[130px] truncate">{{ $user?->name }}</span>
+                                <span class="block text-xs text-ink-muted">{{ $user?->role?->label() }}</span>
+                            </span>
+                        </button>
+
+                        <div
+                            x-show="profileMenuOpen"
+                            x-cloak
+                            role="menu"
+                            class="absolute right-0 mt-2 w-60 rounded-2xl bg-surface border border-border shadow-float p-2 z-50"
+                        >
+                            <div class="px-3 py-2 border-b border-border mb-1">
+                                <p class="text-sm font-bold text-primary-dark truncate">{{ $user?->name }}</p>
+                                <p class="text-xs text-ink-muted truncate">{{ $user?->email }}</p>
+                                <span class="mt-1.5 inline-flex items-center rounded-md bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary-dark">
+                                    {{ $user?->employee_code }} &middot; {{ $user?->role?->label() }}
+                                </span>
+                            </div>
+
+                            <form method="POST" action="{{ route('logout') }}">
+                                @csrf
+                                <button
+                                    type="submit"
+                                    role="menuitem"
+                                    class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 min-h-[44px] text-xs font-bold text-danger hover:bg-danger-soft transition cursor-pointer"
+                                >
+                                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                                        <polyline points="16 17 21 12 16 7" />
+                                        <line x1="21" x2="9" y1="12" y2="12" />
+                                    </svg>
+                                    <span>Keluar dari Akun</span>
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <main id="main-content" class="flex-1 p-4 sm:p-6 lg:p-8 pb-28 lg:pb-8 max-w-[1440px] w-full mx-auto">
+                @if (session('success'))
+                    <div role="status" class="mb-5 rounded-xl bg-success-soft border border-success/25 px-4 py-3 text-sm font-semibold text-success">
+                        {{ session('success') }}
+                    </div>
+                @endif
+
+                @if (session('error'))
+                    <div role="alert" class="mb-5 rounded-xl bg-danger-soft border border-danger/25 px-4 py-3 text-sm font-semibold text-danger">
+                        {{ session('error') }}
+                    </div>
+                @endif
+
+                {{ $slot }}
+            </main>
+        </div>
+    </div>
+
+    <nav
+        class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface border-t border-border px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        aria-label="Navigasi Mobile"
+    >
+        @if ($isManagement)
+            <div class="grid grid-cols-5 gap-1">
+                @php
+                    $mobileAdminTabs = [
+                        ['label' => 'Dashboard', 'route' => 'admin.dashboard', 'active' => 'admin.dashboard', 'icon' => 'dashboard'],
+                        ['label' => 'Cuti', 'route' => 'admin.leaves.index', 'active' => 'admin.leaves.*', 'icon' => 'check-circle', 'badge' => $pendingCount],
+                        ['label' => 'Denda', 'route' => 'admin.penalties.index', 'active' => 'admin.penalties.*', 'icon' => 'banknote', 'badge' => $activePenaltiesCount],
+                        ['label' => 'Laporan', 'route' => 'admin.reports.index', 'active' => 'admin.reports.*', 'icon' => 'file-text'],
+                    ];
+                @endphp
+
+                @foreach ($mobileAdminTabs as $tab)
+                    @php $active = request()->routeIs($tab['active']); @endphp
+                    <a
+                        href="{{ route($tab['route']) }}"
+                        @if ($active) aria-current="page" @endif
+                        @class([
+                            'relative flex flex-col items-center justify-center rounded-xl py-1.5 min-h-[52px] text-[11px] font-semibold transition active:scale-[0.98]',
+                            'text-primary-dark bg-accent-soft' => $active,
+                            'text-ink-muted hover:text-primary-dark' => ! $active,
+                        ])
+                    >
+                        <x-nav-icon :name="$tab['icon']" @class(['h-5 w-5 mb-0.5', 'text-accent-strong' => $active]) aria-hidden="true" />
+                        <span>{{ $tab['label'] }}</span>
+                        @if (! empty($tab['badge']))
+                            <span class="absolute top-1 right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-strong px-1 text-[10px] font-bold text-white">
+                                {{ $tab['badge'] }}
+                            </span>
+                        @endif
+                    </a>
+                @endforeach
+
+                <button
+                    type="button"
+                    @click="mobileDrawerOpen = true"
+                    class="flex flex-col items-center justify-center rounded-xl py-1.5 min-h-[52px] text-[11px] font-semibold text-ink-muted hover:text-primary-dark transition active:scale-[0.98] cursor-pointer"
+                >
+                    <svg class="h-5 w-5 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="1" />
+                        <circle cx="19" cy="12" r="1" />
+                        <circle cx="5" cy="12" r="1" />
+                    </svg>
+                    <span>Master</span>
+                </button>
+            </div>
+        @else
+            <div class="grid grid-cols-5 gap-1">
+                @foreach ($navItems as $tab)
+                    @php
+                        $active = request()->routeIs($tab['active']);
+                        $isAttendanceAction = $tab['route'] === 'employee.attendance.index';
+                    @endphp
+                    <a
+                        href="{{ route($tab['route']) }}"
+                        @if ($active) aria-current="page" @endif
+                        @class([
+                            'flex flex-col items-center justify-center rounded-xl px-1 py-1.5 min-h-[54px] text-[10px] leading-tight text-center font-semibold transition active:scale-[0.98]',
+                            'bg-primary text-white' => $isAttendanceAction && $active,
+                            'bg-accent-soft text-primary-dark' => ! $isAttendanceAction && $active,
+                            'text-primary-dark hover:bg-primary-soft' => $isAttendanceAction && ! $active,
+                            'text-ink-muted hover:text-primary-dark' => ! $isAttendanceAction && ! $active,
+                        ])
+                    >
+                        <x-nav-icon :name="$tab['icon']" @class([
+                            'h-5 w-5 mb-0.5 shrink-0',
+                            'text-accent' => $isAttendanceAction && $active,
+                            'text-accent-strong' => ! $isAttendanceAction && $active,
+                        ]) aria-hidden="true" />
+                        <span class="line-clamp-2">{{ $tab['label'] }}</span>
+                    </a>
+                @endforeach
+            </div>
+        @endif
+    </nav>
+
+    @if ($isManagement)
+        <div
+            x-show="mobileDrawerOpen"
+            x-cloak
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="mobile-master-title"
+            class="lg:hidden fixed inset-0 z-50 flex items-end bg-primary-dark/45 backdrop-blur-xs"
+            @click.self="mobileDrawerOpen = false"
+        >
+            <div class="w-full rounded-t-3xl bg-surface p-5 pb-8 shadow-float border-t border-border">
+                <div class="mx-auto mb-4 h-1.5 w-12 rounded-full bg-border-strong" aria-hidden="true"></div>
+                <div class="flex items-center justify-between mb-4">
+                    <h2 id="mobile-master-title" class="text-base font-bold text-primary-dark">Menu Master Data</h2>
+                    <button
+                        type="button"
+                        @click="mobileDrawerOpen = false"
+                        aria-label="Tutup menu master data"
+                        class="flex h-11 w-11 items-center justify-center rounded-xl text-ink-muted hover:bg-surface-muted cursor-pointer"
+                    >
+                        <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="M18 6 6 18M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="space-y-2">
+                    <a href="{{ route('admin.employees.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
+                        <x-nav-icon name="users" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
+                        <span>Master Karyawan</span>
+                    </a>
+                    <a href="{{ route('admin.offices.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
+                        <x-nav-icon name="map-pin" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
+                        <span>Lokasi Kantor &amp; Geofence</span>
+                    </a>
+                    <a href="{{ route('admin.shifts.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
+                        <x-nav-icon name="clock" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
+                        <span>Master Shift Kerja</span>
+                    </a>
+                    <a href="{{ route('admin.schedules.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
+                        <x-nav-icon name="calendar" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
+                        <span>Jadwal Shift Karyawan</span>
+                    </a>
+                    <form method="POST" action="{{ route('logout') }}" class="pt-2">
+                        @csrf
+                        <button type="submit" class="flex w-full items-center justify-center gap-2 rounded-xl bg-danger-soft px-4 py-3 min-h-[48px] text-sm font-bold text-danger cursor-pointer">
+                            <span>Keluar dari Akun</span>
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    @endif
+</body>
+</html>

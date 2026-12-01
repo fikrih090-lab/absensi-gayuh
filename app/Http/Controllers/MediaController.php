@@ -1,0 +1,61 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Attendance;
+use App\Models\LeaveRequest;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class MediaController extends Controller
+{
+    public function attendancePhoto(Request $request, Attendance $attendance, string $type): StreamedResponse
+    {
+        $user = $request->user();
+
+        if ($user === null || (! $user->isManagement() && $attendance->user_id !== $user->id)) {
+            abort(403, 'Anda tidak memiliki izin mengakses foto absensi ini.');
+        }
+
+        $path = match ($type) {
+            'in' => $attendance->photo_in_path,
+            'out' => $attendance->photo_out_path,
+            default => null,
+        };
+
+        return $this->streamPrivateOrLegacyPublic($path);
+    }
+
+    public function leaveAttachment(Request $request, LeaveRequest $leaveRequest): StreamedResponse
+    {
+        $user = $request->user();
+
+        if ($user === null || (! $user->isManagement() && $leaveRequest->user_id !== $user->id)) {
+            abort(403, 'Anda tidak memiliki izin mengakses lampiran ini.');
+        }
+
+        return $this->streamPrivateOrLegacyPublic($leaveRequest->attachment_path);
+    }
+
+    private function streamPrivateOrLegacyPublic(?string $path): StreamedResponse
+    {
+        if ($path === null || $path === '') {
+            abort(404);
+        }
+
+        // Prefer private local disk; fall back to public disk for legacy seeded files.
+        $disk = Storage::disk('local')->exists($path)
+            ? 'local'
+            : (Storage::disk('public')->exists($path) ? 'public' : null);
+
+        if ($disk === null) {
+            abort(404);
+        }
+
+        return Storage::disk($disk)->response($path, null, [
+            'Cache-Control' => 'private, max-age=3600',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+}

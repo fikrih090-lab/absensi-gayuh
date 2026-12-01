@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="utf-8">
+    <title>Laporan Rekap Absensi &amp; Payroll</title>
+    <style>
+        @page {
+            margin: 18px 22px;
+        }
+
+        body {
+            font-family: DejaVu Sans, sans-serif;
+            font-size: 9.5px;
+            color: #252C42;
+            line-height: 1.4;
+        }
+
+        .header {
+            border-bottom: 2px solid #4A5578;
+            padding-bottom: 10px;
+            margin-bottom: 14px;
+        }
+
+        .header-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .brand {
+            font-size: 16px;
+            font-weight: bold;
+            color: #2D3652;
+            letter-spacing: 0.5px;
+        }
+
+        .brand span {
+            color: #A84422;
+        }
+
+        .subtitle {
+            font-size: 10px;
+            color: #525C73;
+            margin-top: 2px;
+        }
+
+        .meta {
+            text-align: right;
+            font-size: 9px;
+            color: #4A5578;
+        }
+
+        .kpi-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 6px 0;
+            margin: 0 -6px 14px -6px;
+        }
+
+        .kpi-box {
+            background: #F7F8FA;
+            border: 1px solid #E2E6EE;
+            border-radius: 6px;
+            padding: 7px 10px;
+            text-align: center;
+        }
+
+        .kpi-label {
+            font-size: 8px;
+            color: #525C73;
+            text-transform: uppercase;
+        }
+
+        .kpi-val {
+            font-size: 13px;
+            font-weight: bold;
+            color: #2D3652;
+            margin-top: 2px;
+        }
+
+        h2 {
+            font-size: 11px;
+            color: #2D3652;
+            margin: 12px 0 6px 0;
+            padding-left: 7px;
+            border-left: 3px solid #F5B195;
+        }
+
+        table.data {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 12px;
+        }
+
+        table.data th {
+            background: #4A5578;
+            color: #FFFFFF;
+            font-weight: bold;
+            text-align: left;
+            padding: 6px 6px;
+            font-size: 8.5px;
+            border: 1px solid #3B4566;
+        }
+
+        table.data td {
+            padding: 5px 6px;
+            border: 1px solid #E2E6EE;
+            vertical-align: top;
+        }
+        table.data tr:nth-child(even) td { background: #FAFBFD; }
+        .text-center { text-align: center !important; }
+        .badge-flag { color: #8F5008; font-weight: bold; }
+        .badge-missing { color: #B42323; font-weight: bold; }
+        .sig-table { width: 100%; margin-top: 20px; border-collapse: collapse; }
+        .sig-table td { width: 33.3%; text-align: center; vertical-align: top; font-size: 9px; }
+        .sig-space { height: 48px; }
+        .sig-line { border-top: 1px solid #4A5578; width: 150px; margin: 0 auto 4px auto; }
+    </style>
+</head>
+
+<body>
+    <div class="header">
+        <table class="header-table">
+            <tr>
+                <td>
+                    <div class="brand">ABSENSI<span>.</span> LAPORAN KEHADIRAN &amp; PAYROLL</div>
+                    <div class="subtitle">
+                        Periode: <strong>{{ $report['start_date']->translatedFormat('d F Y') }}</strong> s.d. <strong>{{ $report['end_date']->translatedFormat('d F Y') }}</strong>
+                        @if ($divisionFilter)
+                        &nbsp;|&nbsp; Divisi: <strong>{{ $divisionFilter }}</strong>
+                        @endif
+                        @if ($selectedEmployee)
+                        &nbsp;|&nbsp; Karyawan: <strong>{{ $selectedEmployee->name }} ({{ $selectedEmployee->employee_code }})</strong>
+                        @endif
+                        @if (! empty($onlyMissingClockOut))
+                            &nbsp;|&nbsp; Filter: <strong>Tidak Absen Pulang</strong>
+                        @endif
+                    </div>
+                </td>
+                <td class="meta">
+                    Dicetak: {{ $printedAt->format('d/m/Y H:i') }} WIB<br>
+                    Oleh: {{ $printedBy?->name ?? 'HRD / Admin' }}
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    <table class="kpi-table">
+        <tr>
+            <td class="kpi-box"><div class="kpi-label">Karyawan</div><div class="kpi-val">{{ $report['totals']['employees'] }}</div></td>
+            <td class="kpi-box"><div class="kpi-label">Total Kehadiran</div><div class="kpi-val">{{ $report['totals']['attended'] }}</div></td>
+            <td class="kpi-box"><div class="kpi-label">Total Terlambat</div><div class="kpi-val">{{ $report['totals']['late'] }}x ({{ $report['totals']['late_minutes'] }} mnt)</div></td>
+            <td class="kpi-box"><div class="kpi-label">Total Hari Izin/Cuti</div><div class="kpi-val">{{ $report['totals']['leave_days'] }}</div></td>
+            <td class="kpi-box"><div class="kpi-label">Total Jam Kerja</div><div class="kpi-val">{{ $report['totals']['formatted_work_hours'] }}</div></td>
+            <td class="kpi-box"><div class="kpi-label">Tidak Absen Pulang</div><div class="kpi-val">{{ $report['totals']['missing_clock_out'] }}</div></td>
+            <td class="kpi-box"><div class="kpi-label">Total Denda (Rp)</div><div class="kpi-val">{{ $report['totals']['formatted_penalty'] }}</div></td>
+            <td class="kpi-box"><div class="kpi-label">Flag Anomali</div><div class="kpi-val">{{ $report['totals']['flagged'] }}</div></td>
+        </tr>
+    </table>
+
+    <h2>1. Rekapitulasi Payroll per Karyawan</h2>
+    <table class="data">
+        <thead>
+            <tr>
+                <th style="width: 8%;">Kode</th>
+                <th style="width: 15%;">Nama Karyawan</th>
+                <th style="width: 11%;">Divisi</th>
+                <th class="text-center">Hadir</th>
+                <th class="text-center">Tepat</th>
+                <th class="text-center">Telat</th>
+                <th class="text-center">Mnt Telat</th>
+                <th class="text-center">Dinas Luar</th>
+                <th class="text-center">Sakit</th>
+                <th class="text-center">Izin</th>
+                <th class="text-center">Cuti</th>
+                <th class="text-center">Alpha</th>
+                <th class="text-center">Jam Kerja</th>
+                <th class="text-center">Tdk Pulang</th>
+                <th class="text-center">Total Denda (Rp)</th>
+                <th class="text-center">Flag</th>
+            </tr>
+        </thead>
+        <tbody>
+            @forelse ($report['summary_rows'] as $row)
+                <tr>
+                    <td><strong>{{ $row['employee_code'] }}</strong></td>
+                    <td>{{ $row['name'] }}</td>
+                    <td>{{ $row['division'] }}</td>
+                    <td class="text-center"><strong>{{ $row['total_attended'] }}</strong></td>
+                    <td class="text-center">{{ $row['present'] }}</td>
+                    <td class="text-center">{{ $row['late'] }}</td>
+                    <td class="text-center">{{ $row['total_late_minutes'] }}</td>
+                    <td class="text-center">{{ $row['field_duty'] }}</td>
+                    <td class="text-center">{{ $row['sakit'] }}</td>
+                    <td class="text-center">{{ $row['izin'] }}</td>
+                    <td class="text-center">{{ $row['cuti'] }}</td>
+                    <td class="text-center">{{ $row['absent'] }}</td>
+                    <td class="text-center">{{ $row['formatted_work_hours'] }}</td>
+                    <td class="text-center {{ $row['missing_clock_out'] > 0 ? 'badge-missing' : '' }}">{{ $row['missing_clock_out'] }}</td>
+                    <td class="text-center {{ $row['total_penalty_amount'] > 0 ? 'badge-missing' : '' }}">{{ $row['formatted_penalty'] }}</td>
+                    <td class="text-center {{ $row['flagged'] > 0 ? 'badge-flag' : '' }}">{{ $row['flagged'] }}</td>
+                </tr>
+            @empty
+                <tr>
+                    <td colspan="16" class="text-center">Tidak ada data pada periode ini.</td>
+                </tr>
+            @endforelse
+        </tbody>
+    </table>
+
+    <h2>2. Detail Log Kehadiran Harian</h2>
+    <table class="data">
+        <thead>
+            <tr>
+                <th>Tanggal</th>
+                <th>Kode</th>
+                <th>Nama</th>
+                <th>Divisi</th>
+                <th>Shift</th>
+                <th>Masuk</th>
+                <th>Pulang</th>
+                <th>Durasi</th>
+                <th class="text-center">Telat</th>
+                <th class="text-center">Jarak</th>
+                <th>Status</th>
+                <th class="text-center">Denda (Rp)</th>
+                <th>Catatan / Flag</th>
+            </tr>
+        </thead>
+        <tbody>
+            @forelse ($report['detail_rows'] as $att)
+                @php
+                    $pdfNotes = [];
+                    if ($att->is_missing_clock_out) {
+                        $pdfNotes[] = 'Tidak Absen Pulang';
+                    }
+                    if ($att->is_flagged && $att->flag_reason) {
+                        $pdfNotes[] = $att->flag_reason;
+                    }
+                    $pdfRowPenalty = (float) $att->penalties->sum('amount');
+                @endphp
+                <tr>
+                    <td>{{ $att->work_date->format('d/m/Y') }}</td>
+                    <td>{{ $att->user?->employee_code ?? '-' }}</td>
+                    <td>{{ $att->user?->name ?? '-' }}</td>
+                    <td>{{ $att->user?->division ?? '-' }}</td>
+                    <td>{{ $att->shift?->name ?? '-' }}</td>
+                    <td>{{ $att->clock_in_at?->format('H:i') ?? '-' }}</td>
+                    <td class="{{ $att->is_missing_clock_out ? 'badge-missing' : '' }}">
+                        {{ $att->clock_out_at?->format('H:i') ?? ($att->is_missing_clock_out ? 'Tidak Absen Pulang' : '-') }}
+                    </td>
+                    <td>{{ $att->formattedWorkDuration() ?? '-' }}</td>
+                    <td class="text-center">{{ $att->late_minutes }} mnt</td>
+                    <td class="text-center">{{ $att->distance_in_meters !== null ? $att->distance_in_meters.'m' : '-' }}</td>
+                    <td>{{ $att->status->label() }}</td>
+                    <td class="text-center {{ $pdfRowPenalty > 0 ? 'badge-missing' : '' }}">Rp {{ number_format($pdfRowPenalty, 0, ',', '.') }}</td>
+                    <td class="{{ $att->is_missing_clock_out ? 'badge-missing' : ($att->is_flagged ? 'badge-flag' : '') }}">
+                        {{ $pdfNotes !== [] ? implode('; ', $pdfNotes) : '-' }}
+                    </td>
+                </tr>
+            @empty
+            <tr>
+                <td colspan="13" class="text-center">Belum ada catatan kehadiran harian pada periode ini.</td>
+            </tr>
+            @endforelse
+        </tbody>
+    </table>
+
+    <table class="sig-table">
+        <tr>
+            <td>
+                Dibuat Oleh,<br><strong>Human Resources (HRD)</strong>
+                <div class="sig-space"></div>
+                <div class="sig-line"></div>
+                {{ $printedBy?->name ?? 'HRD' }}
+            </td>
+            <td></td>
+            <td>
+                Disetujui Oleh,<br><strong>Finance / Payroll Manager</strong>
+                <div class="sig-space"></div>
+                <div class="sig-line"></div>
+                ( _________________________ )
+            </td>
+        </tr>
+    </table>
+</body>
+
+</html>
