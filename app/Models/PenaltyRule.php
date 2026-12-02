@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'max_late_minutes',
     'amount',
     'max_amount',
+    'leave_deduction_days',
     'is_active',
 ])]
 class PenaltyRule extends Model
@@ -39,8 +40,48 @@ class PenaltyRule extends Model
             'max_late_minutes' => 'integer',
             'amount' => 'decimal:2',
             'max_amount' => 'decimal:2',
+            'leave_deduction_days' => 'integer',
             'is_active' => 'boolean',
         ];
+    }
+
+    public function deductsLeave(): bool
+    {
+        return (int) $this->leave_deduction_days > 0;
+    }
+
+    public function sanctionMode(): string
+    {
+        $hasMoney = (float) $this->amount > 0;
+        $hasLeave = $this->deductsLeave();
+
+        if ($hasMoney && $hasLeave) {
+            return 'both';
+        }
+
+        if ($hasLeave) {
+            return 'leave';
+        }
+
+        return 'monetary';
+    }
+
+    public function formattedSanction(): string
+    {
+        $parts = [];
+        if ((float) $this->amount > 0) {
+            $money = 'Rp '.number_format((float) $this->amount, 0, ',', '.');
+            if ($this->rule_type === PenaltyRuleType::LatePerMinute) {
+                $money .= ' / mnt';
+            }
+            $parts[] = $money;
+        }
+
+        if ($this->deductsLeave()) {
+            $parts[] = "Potong {$this->leave_deduction_days} hari cuti";
+        }
+
+        return $parts !== [] ? implode(' + ', $parts) : 'Rp 0';
     }
 
     /**

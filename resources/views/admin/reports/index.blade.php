@@ -97,6 +97,9 @@
             <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Total Denda (Rp)</p>
                 <p class="mt-1 text-lg font-bold text-danger tabular-nums">{{ $report['totals']['formatted_penalty'] }}</p>
+                @if (($report['totals']['leave_deduction_days'] ?? 0) > 0)
+                <p class="text-[11px] font-bold text-accent-strong mt-0.5">Potong Cuti: {{ $report['totals']['leave_deduction_days'] }} hari</p>
+                @endif
             </div>
             <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Anomali Flag</p>
@@ -140,6 +143,7 @@
                             <th class="px-3 py-3.5 font-bold text-center">Jam Kerja</th>
                             <th class="px-3 py-3.5 font-bold text-center">Tdk Pulang</th>
                             <th class="px-3 py-3.5 font-bold text-right">Total Denda (Rp)</th>
+                            <th class="px-3 py-3.5 font-bold text-center">Potong Cuti</th>
                             <th class="px-3 py-3.5 font-bold text-center">Flag</th>
                         </tr>
                     </thead>
@@ -169,6 +173,13 @@
                             <td class="px-3 py-3.5 text-right font-bold whitespace-nowrap {{ $row['total_penalty_amount'] > 0 ? 'text-danger' : 'text-ink-muted' }}">
                                 {{ $row['formatted_penalty'] }}
                             </td>
+                            <td class="px-3 py-3.5 text-center whitespace-nowrap">
+                                @if (($row['leave_deduction_days'] ?? 0) > 0)
+                                <span class="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-bold text-accent-strong">{{ $row['leave_deduction_days'] }} hr</span>
+                                @else
+                                <span class="text-ink-muted">0</span>
+                                @endif
+                            </td>
                             <td class="px-3 py-3.5 text-center">
                                 @if ($row['flagged'] > 0)
                                 <span class="rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-bold text-warning">{{ $row['flagged'] }}</span>
@@ -179,7 +190,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="13" class="px-4 py-8 text-center text-sm text-ink-muted">
+                            <td colspan="14" class="px-4 py-8 text-center text-sm text-ink-muted">
                                 Tidak ada data karyawan pada filter ini. Perluas rentang tanggal atau ubah filter kondisi.
                             </td>
                         </tr>
@@ -207,7 +218,10 @@
                         </thead>
                         <tbody class="divide-y divide-border tabular-nums">
                             @forelse ($detailRows as $att)
-                            @php $rowPenalty = (float) $att->penalties->sum('amount'); @endphp
+                            @php
+                            $rowPenalty = (float) $att->penalties->sum('amount');
+                            $rowLeaveDeduct = (int) $att->penalties->sum('leave_deduction_days');
+                            @endphp
                             <tr @class(['hover:bg-surface-subtle transition', 'bg-danger-soft/35'=> $att->is_missing_clock_out])>
                                 <td class="px-4 py-3 font-bold text-primary-dark">{{ $att->work_date->format('d M Y') }}</td>
                                 <td class="px-4 py-3">
@@ -233,6 +247,9 @@
                                 </td>
                                 <td class="px-3 py-3 text-right font-bold whitespace-nowrap {{ $rowPenalty > 0 ? 'text-danger' : 'text-ink-muted' }}">
                                     Rp {{ number_format($rowPenalty, 0, ',', '.') }}
+                                    @if ($rowLeaveDeduct > 0)
+                                    <span class="block text-[11px] font-bold text-accent-strong">Potong {{ $rowLeaveDeduct }} hr cuti</span>
+                                    @endif
                                 </td>
                                 <td class="px-4 py-3 text-xs {{ $att->is_flagged ? 'text-warning font-bold' : ($att->is_missing_clock_out ? 'text-danger font-bold' : 'text-ink-muted') }}">
                                     @php

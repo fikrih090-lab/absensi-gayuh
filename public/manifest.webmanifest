@@ -1,0 +1,76 @@
+{
+    "id": "/?source=pwa",
+    "name": "Absensi Kantor GayuhNet",
+    "short_name": "Absensi",
+    "description": "Portal Absensi Kantor GayuhNet dengan GPS Geofencing, Live Selfie, Cuti, dan Monitoring Kehadiran.",
+    "lang": "id",
+    "dir": "ltr",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "display_override": [
+        "standalone",
+        "minimal-ui"
+    ],
+    "orientation": "portrait-primary",
+    "background_color": "#F7F8FA",
+    "theme_color": "#4A5578",
+    "categories": [
+        "business",
+        "productivity"
+    ],
+    "icons": [
+        {
+            "src": "/icons/icon-192x192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/icons/icon-512x512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/icons/icon-maskable-192x192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "/icons/icon-maskable-512x512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ],
+    "shortcuts": [
+        {
+            "name": "Absensi Live Selfie",
+            "short_name": "Absen",
+            "description": "Buka halaman absensi masuk/pulang dengan kamera dan GPS",
+            "url": "/shortcut/absensi",
+            "icons": [
+                {
+                    "src": "/icons/icon-192x192.png",
+                    "sizes": "192x192",
+                    "type": "image/png"
+                }
+            ]
+        },
+        {
+            "name": "Riwayat Kehadiran",
+            "short_name": "Riwayat",
+            "description": "Lihat log absensi bulanan Anda",
+            "url": "/shortcut/riwayat",
+            "icons": [
+                {
+                    "src": "/icons/icon-192x192.png",
+                    "sizes": "192x192",
+                    "type": "image/png"
+                }
+            ]
+        }
+    ]
+}

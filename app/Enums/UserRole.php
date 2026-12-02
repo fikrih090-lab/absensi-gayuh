@@ -7,6 +7,7 @@ enum UserRole: string
     case Admin = 'admin';
     case Hrd = 'hrd';
     case Employee = 'employee';
+    case Intern = 'intern';
 
     /**
      * @return list<string>
@@ -22,6 +23,7 @@ enum UserRole: string
             self::Admin => 'Admin',
             self::Hrd => 'HRD',
             self::Employee => 'Karyawan',
+            self::Intern => 'Karyawan Magang/PKL',
         };
     }
 
@@ -29,7 +31,20 @@ enum UserRole: string
     {
         return match ($this) {
             self::Admin, self::Hrd => true,
-            self::Employee => false,
+            self::Employee, self::Intern => false,
         };
+    }
+
+    public function canPerformAttendance(): bool
+    {
+        return match ($this) {
+            self::Employee, self::Intern, self::Hrd => true,
+            self::Admin => false,
+        };
+    }
+
+    public function canRequestAnnualLeave(): bool
+    {
+        return $this === self::Employee;
     }
 }

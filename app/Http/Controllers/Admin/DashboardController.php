@@ -7,16 +7,20 @@ use App\Http\Controllers\Controller;
 use App\Models\Attendance;
 use App\Models\LeaveRequest;
 use App\Models\User;
+use App\Services\AdminBadgeService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
+    public function __construct(
+        private readonly AdminBadgeService $badgeService,
+    ) {}
+
     public function __invoke(Request $request): View
     {
         $today = CarbonImmutable::now(config('app.timezone', 'Asia/Jakarta'));
@@ -29,7 +33,7 @@ class DashboardController extends Controller
 
         $activeEmployees = User::query()
             ->active()
-            ->employees()
+            ->attendanceTracked()
             ->orderBy('name')
             ->get(['id', 'employee_code', 'name', 'division']);
 
@@ -43,22 +47,10 @@ class DashboardController extends Controller
             + (int) ($dayStatusCounts->get(AttendanceStatus::FieldDuty->value, 0));
         $lateCount = (int) $dayStatusCounts->get(AttendanceStatus::Late->value, 0);
 
-        $badges = Cache::remember('admin.nav.badges', 30, function () use ($today): array {
-            return [
-                'pending' => LeaveRequest::query()->pending()->count(),
-                'flagged' => Attendance::query()
-                    ->flagged()
-                    ->where('work_date', '>=', $today->subDays(7)->toDateString())
-                    ->count(),
-                'missing_clock_out' => Attendance::query()
-                    ->missingClockOut()
-                    ->where('work_date', '>=', $today->subDays(30)->toDateString())
-                    ->count(),
-            ];
-        });
+        $badges = $this->badgeService->get();
 
         $flaggedRecentCount = $badges['flagged'];
-        $missingClockOutRecentCount = $badges['missing_clock_out'] ?? 0;
+        $missingClockOutRecentCount = $badges['missing_clock_out'];
 
         $approvedLeaveUserIds = LeaveRequest::query()
             ->approved()

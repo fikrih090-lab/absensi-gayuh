@@ -31,32 +31,91 @@ class DatabaseSchemaAndSeederTest extends TestCase
     public function test_all_six_core_tables_and_columns_exist(): void
     {
         $this->assertTrue(Schema::hasColumns('office_locations', [
-            'id', 'name', 'address', 'latitude', 'longitude', 'radius_meters', 'is_active', 'created_at', 'updated_at',
+            'id',
+            'name',
+            'address',
+            'latitude',
+            'longitude',
+            'radius_meters',
+            'is_active',
+            'created_at',
+            'updated_at',
         ]));
 
         $this->assertTrue(Schema::hasColumns('shifts', [
-            'id', 'name', 'start_time', 'end_time', 'late_tolerance_minutes', 'is_overnight', 'created_at', 'updated_at',
+            'id',
+            'name',
+            'start_time',
+            'end_time',
+            'late_tolerance_minutes',
+            'is_overnight',
+            'created_at',
+            'updated_at',
         ]));
 
         $this->assertTrue(Schema::hasColumns('users', [
-            'id', 'employee_code', 'name', 'email', 'password', 'role', 'division',
-            'default_office_id', 'is_flexible_location', 'is_active', 'created_at', 'updated_at',
+            'id',
+            'employee_code',
+            'name',
+            'email',
+            'password',
+            'role',
+            'division',
+            'default_office_id',
+            'is_flexible_location',
+            'is_active',
+            'created_at',
+            'updated_at',
         ]));
 
         $this->assertTrue(Schema::hasColumns('shift_schedules', [
-            'id', 'user_id', 'shift_id', 'work_date', 'created_at', 'updated_at',
+            'id',
+            'user_id',
+            'shift_id',
+            'work_date',
+            'created_at',
+            'updated_at',
         ]));
 
         $this->assertTrue(Schema::hasColumns('attendances', [
-            'id', 'user_id', 'office_id', 'shift_id', 'work_date', 'clock_in_at', 'clock_out_at',
-            'lat_in', 'lng_in', 'accuracy_in', 'distance_in_meters', 'photo_in_path',
-            'lat_out', 'lng_out', 'photo_out_path', 'late_minutes', 'status',
-            'device_info', 'ip_address', 'is_flagged', 'flag_reason', 'created_at', 'updated_at',
+            'id',
+            'user_id',
+            'office_id',
+            'shift_id',
+            'work_date',
+            'clock_in_at',
+            'clock_out_at',
+            'lat_in',
+            'lng_in',
+            'accuracy_in',
+            'distance_in_meters',
+            'photo_in_path',
+            'lat_out',
+            'lng_out',
+            'photo_out_path',
+            'late_minutes',
+            'status',
+            'device_info',
+            'ip_address',
+            'is_flagged',
+            'flag_reason',
+            'created_at',
+            'updated_at',
         ]));
 
         $this->assertTrue(Schema::hasColumns('leave_requests', [
-            'id', 'user_id', 'type', 'start_date', 'end_date', 'reason',
-            'attachment_path', 'status', 'approved_by', 'approved_at', 'created_at', 'updated_at',
+            'id',
+            'user_id',
+            'type',
+            'start_date',
+            'end_date',
+            'reason',
+            'attachment_path',
+            'status',
+            'approved_by',
+            'approved_at',
+            'created_at',
+            'updated_at',
         ]));
     }
 
@@ -188,19 +247,23 @@ class DatabaseSchemaAndSeederTest extends TestCase
 
         $this->assertDatabaseCount('office_locations', 2);
         $this->assertDatabaseCount('shifts', 4);
-        $this->assertDatabaseCount('users', 6);
+        $this->assertDatabaseCount('users', 7);
 
         $admin = User::query()->where('email', 'admin@absensi.test')->first();
         $hrd = User::query()->where('email', 'hrd@absensi.test')->first();
         $regular = User::query()->where('email', 'andi@absensi.test')->first();
         $nightWorker = User::query()->where('email', 'rizky@absensi.test')->first();
         $fieldWorker = User::query()->where('email', 'hendra@absensi.test')->first();
+        $intern = User::query()->where('email', 'magang@absensi.test')->first();
 
         $this->assertSame(UserRole::Admin, $admin?->role);
         $this->assertSame(UserRole::Hrd, $hrd?->role);
         $this->assertSame(UserRole::Employee, $regular?->role);
+        $this->assertSame(UserRole::Intern, $intern?->role);
         $this->assertFalse($regular?->is_flexible_location ?? true);
         $this->assertTrue($fieldWorker?->is_flexible_location ?? false);
+        $this->assertNotNull($intern?->shiftSchedules()->forDate(now())->first());
+        $this->assertSame(0, $intern?->leaveBalances()->count());
 
         $todayNightSchedule = $nightWorker?->shiftSchedules()->forDate(now())->with('shift')->first();
         $this->assertNotNull($todayNightSchedule);

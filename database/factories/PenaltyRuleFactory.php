@@ -25,8 +25,17 @@ class PenaltyRuleFactory extends Factory
             'max_late_minutes' => null,
             'amount' => 50000.00,
             'max_amount' => null,
+            'leave_deduction_days' => 0,
             'is_active' => true,
         ];
+    }
+
+    public function withLeaveDeduction(int $days = 1, float $amount = 0.00): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'amount' => $amount,
+            'leave_deduction_days' => $days,
+        ]);
     }
 
     public function lateTiered(int $min = 1, ?int $max = 15, float $amount = 15000.00): static

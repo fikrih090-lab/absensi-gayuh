@@ -37,7 +37,7 @@ class UpdateEmployeeRequest extends FormRequest
 
         $allowedRoles = $this->user()?->isAdmin()
             ? UserRole::values()
-            : [UserRole::Hrd->value, UserRole::Employee->value];
+            : [UserRole::Hrd->value, UserRole::Employee->value, UserRole::Intern->value];
 
         return [
             'employee_code' => ['required', 'string', 'max:50', Rule::unique('users', 'employee_code')->ignore($target->id)],

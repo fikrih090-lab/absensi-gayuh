@@ -8,7 +8,7 @@ abstract class AttendanceCaptureRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->isEmployee() ?? false;
+        return $this->user()?->canPerformAttendance() ?? false;
     }
 
     /**

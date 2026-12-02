@@ -51,12 +51,14 @@
         overflow-x: clip;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
+        -webkit-tap-highlight-color: transparent;
     }
 
     body {
         background-color: var(--color-canvas);
         color: var(--color-ink);
         overflow-x: clip;
+        overscroll-behavior-y: none;
     }
 
     /* Reserve room above mobile bottom nav and virtual keyboard when focusing controls. */

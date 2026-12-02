@@ -90,7 +90,7 @@
             @endforelse
         </div>
 
-        <div x-show="createModal" x-cloak role="dialog" aria-modal="true" aria-labelledby="create-shift-title" class="fixed inset-0 z-50 flex items-center justify-center bg-primary-dark/50 backdrop-blur-xs p-4" @click.self="createModal = false">
+        <div x-show="createModal" x-cloak role="dialog" aria-modal="true" aria-labelledby="create-shift-title" class="fixed inset-0 z-50 flex items-center justify-center bg-primary-dark/55 p-4" @click.self="createModal = false">
             <div class="w-full max-w-md rounded-2xl bg-surface p-6 shadow-float border border-border">
                 <h3 id="create-shift-title" class="text-base font-bold text-primary-dark">Tambah Master Shift</h3>
                 <form method="POST" action="{{ route('admin.shifts.store') }}" class="mt-4 space-y-3.5 text-xs">
@@ -125,7 +125,7 @@
             </div>
         </div>
 
-        <div x-show="editModal" x-cloak role="dialog" aria-modal="true" aria-labelledby="edit-shift-title" class="fixed inset-0 z-50 flex items-center justify-center bg-primary-dark/50 backdrop-blur-xs p-4" @click.self="editModal = false">
+        <div x-show="editModal" x-cloak role="dialog" aria-modal="true" aria-labelledby="edit-shift-title" class="fixed inset-0 z-50 flex items-center justify-center bg-primary-dark/55 p-4" @click.self="editModal = false">
             <div class="w-full max-w-md rounded-2xl bg-surface p-6 shadow-float border border-border">
                 <h3 id="edit-shift-title" class="text-base font-bold text-primary-dark">Edit Master Shift</h3>
                 <form method="POST" :action="editAction" class="mt-4 space-y-3.5 text-xs">

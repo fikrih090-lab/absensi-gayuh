@@ -1,11 +1,12 @@
-<x-layouts.app title="Cuti & Izin">
+<x-layouts.app :title="$canRequestCuti ? 'Cuti & Izin' : 'Izin & Sakit'">
     @php
-    $usedPercent = $leaveBalance->total_quota > 0
+    $usedPercent = ($canRequestCuti && $leaveBalance && $leaveBalance->total_quota > 0)
     ? min(100, (int) round(($leaveBalance->used_days / $leaveBalance->total_quota) * 100))
     : 0;
     @endphp
 
     <div class="space-y-6">
+        @if ($canRequestCuti && $leaveBalance)
         <div class="rounded-2xl bg-primary p-5 sm:p-6 text-white border border-primary-dark/20">
             <div class="flex flex-wrap items-center justify-between gap-4">
                 <div>
@@ -45,15 +46,27 @@
                 </div>
             </div>
         </div>
+        @else
+        <div class="rounded-2xl bg-primary p-5 sm:p-6 text-white border border-primary-dark/20">
+            <span class="inline-flex items-center rounded-lg bg-accent px-3 py-1 text-xs font-bold text-primary-dark">
+                Karyawan Magang/PKL
+            </span>
+            <h2 class="mt-2 text-lg sm:text-xl font-bold tracking-tight">Pengajuan Izin &amp; Sakit</h2>
+            <p class="text-xs text-white/85 mt-0.5">
+                Akun Karyawan Magang/PKL dapat mengajukan Sakit atau Izin dengan persetujuan HRD dan tidak mendapatkan kuota cuti tahunan.
+            </p>
+        </div>
+        @endif
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div class="lg:col-span-5">
                 <div
                     x-data="{
-                        type: @js(old('type', 'cuti')),
+                        canRequestCuti: @js($canRequestCuti),
+                        type: @js(old('type', $canRequestCuti ? 'cuti' : 'izin')),
                         startDate: @js(old('start_date', now()->toDateString())),
                         endDate: @js(old('end_date', now()->toDateString())),
-                        remainingDays: {{ (int) $leaveBalance->remaining_days }},
+                        remainingDays: {{ (int) ($leaveBalance?->remaining_days ?? 0) }},
                         get totalDays() {
                             if (!this.startDate || !this.endDate) return 0;
                             const start = new Date(this.startDate + 'T00:00:00');
@@ -62,11 +75,11 @@
                             return Math.floor((end - start) / 86400000) + 1;
                         },
                         get exceedsQuota() {
-                            return this.type === 'cuti' && this.totalDays > this.remainingDays;
+                            return this.canRequestCuti && this.type === 'cuti' && this.totalDays > this.remainingDays;
                         }
                     }"
                     class="rounded-2xl bg-surface p-5 sm:p-6 shadow-card border border-border">
-                    <h2 class="text-base font-bold text-primary-dark">Ajukan Cuti, Sakit, atau Izin</h2>
+                    <h2 class="text-base font-bold text-primary-dark">{{ $canRequestCuti ? 'Ajukan Cuti, Sakit, atau Izin' : 'Ajukan Sakit atau Izin' }}</h2>
                     <p class="text-xs text-ink-muted mt-0.5">Jumlah hari dihitung otomatis dari rentang tanggal. Lampiran opsional (PDF, JPG, PNG maks. 2 MB).</p>
 
                     @if ($errors->any())
@@ -137,7 +150,7 @@
                                 name="reason"
                                 rows="4"
                                 required
-                                placeholder="Jelaskan keperluan cuti, sakit, atau izin Anda secara jelas"
+                                placeholder="{{ $canRequestCuti ? 'Jelaskan keperluan cuti, sakit, atau izin Anda secara jelas' : 'Jelaskan keperluan sakit atau izin Anda secara jelas' }}"
                                 class="w-full rounded-xl bg-surface-muted border border-border px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-subtle focus:bg-surface focus:border-primary">{{ old('reason') }}</textarea>
                         </div>
 
@@ -177,7 +190,7 @@
 
                     @if ($leaveRequests->isEmpty())
                     <div class="rounded-xl bg-surface-muted p-8 text-center space-y-1.5 border border-border">
-                        <p class="text-sm font-bold text-primary-dark">Belum ada pengajuan cuti, sakit, atau izin.</p>
+                        <p class="text-sm font-bold text-primary-dark">{{ $canRequestCuti ? 'Belum ada pengajuan cuti, sakit, atau izin.' : 'Belum ada pengajuan sakit atau izin.' }}</p>
                         <p class="text-xs text-ink-muted">Gunakan formulir di sebelah kiri bila Anda perlu mengajukan ketidakhadiran.</p>
                     </div>
                     @else

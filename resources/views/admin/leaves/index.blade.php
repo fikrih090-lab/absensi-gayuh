@@ -185,7 +185,7 @@
             <div class="rounded-2xl bg-surface p-5 shadow-card border border-border flex flex-col lg:flex-row lg:items-end justify-between gap-4">
                 <div>
                     <h2 class="text-base font-bold text-primary-dark">Kuota Cuti Tahunan Karyawan ({{ $balanceYear }})</h2>
-                    <p class="text-xs text-ink-muted mt-0.5">Generate kuota cuti otomatis untuk semua karyawan aktif atau ubah jatah per karyawan.</p>
+                    <p class="text-xs text-ink-muted mt-0.5">Generate kuota cuti otomatis untuk semua karyawan tetap aktif (tidak termasuk Magang/PKL) atau ubah jatah per karyawan.</p>
                 </div>
 
                 <div class="flex flex-wrap items-end gap-2.5">
@@ -294,6 +294,12 @@
                         </tbody>
                     </table>
                 </div>
+
+                @if ($leaveBalances->hasPages())
+                    <div class="p-4 border-t border-border">
+                        {{ $leaveBalances->appends(['tab' => 'balances', 'year' => $balanceYear])->links() }}
+                    </div>
+                @endif
             </div>
         </div>
 
@@ -303,7 +309,7 @@
             role="dialog"
             aria-modal="true"
             aria-labelledby="edit-balance-title"
-            class="fixed inset-0 z-50 flex items-center justify-center bg-primary-dark/50 backdrop-blur-xs p-4"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-primary-dark/55 p-4"
             @click.self="editBalanceModal = false"
         >
             <div class="w-full max-w-md rounded-2xl bg-surface p-6 shadow-float border border-border">

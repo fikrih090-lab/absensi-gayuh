@@ -1,32 +1,31 @@
-<x-layouts.app title="Absensi Live Selfie">
+<x-layouts.app :title="$pageTitle ?? 'Absensi Live Selfie'">
     @push('head-scripts')
-        @vite('resources/js/attendance-capture.js')
+    @vite('resources/js/attendance-capture.js')
     @endpush
 
     @php
-        $captureConfig = [
-            'mode' => $mode,
-            'employeeName' => $user->name,
-            'employeeCode' => $user->employee_code,
-            'isFlexibleLocation' => (bool) $user->is_flexible_location,
-            'serverTimestampMs' => $now->timestamp * 1000,
-            'clockInUrl' => route('employee.attendance.clock-in'),
-            'clockOutUrl' => route('employee.attendance.clock-out'),
-            'csrfToken' => csrf_token(),
-            'office' => $office ? [
-                'name' => $office->name,
-                'address' => $office->address,
-                'latitude' => (float) $office->latitude,
-                'longitude' => (float) $office->longitude,
-                'radiusMeters' => (int) $office->radius_meters,
-            ] : null,
-        ];
+    $captureConfig = [
+    'mode' => $mode,
+    'employeeName' => $user->name,
+    'employeeCode' => $user->employee_code,
+    'isFlexibleLocation' => (bool) $user->is_flexible_location,
+    'serverTimestampMs' => $now->timestamp * 1000,
+    'clockInUrl' => $clockInRoute,
+    'clockOutUrl' => $clockOutRoute,
+    'csrfToken' => csrf_token(),
+    'office' => $office ? [
+    'name' => $office->name,
+    'address' => $office->address,
+    'latitude' => (float) $office->latitude,
+    'longitude' => (float) $office->longitude,
+    'radiusMeters' => (int) $office->radius_meters,
+    ] : null,
+    ];
     @endphp
 
     <div
         x-data="attendanceCapture(@js($captureConfig))"
-        class="grid grid-cols-1 lg:grid-cols-12 gap-6"
-    >
+        class="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div class="lg:col-span-7 space-y-5">
             <div class="rounded-2xl bg-primary p-5 text-white border border-primary-dark/20 flex flex-wrap items-center justify-between gap-4">
                 <div>
@@ -35,9 +34,9 @@
                             Tanggal Kerja: {{ $workDate->translatedFormat('d M Y') }}
                         </span>
                         @if ($shift?->is_overnight)
-                            <span class="rounded-lg bg-accent px-2.5 py-1 text-xs font-bold text-primary-dark">
-                                Shift Lintas Hari
-                            </span>
+                        <span class="rounded-lg bg-accent px-2.5 py-1 text-xs font-bold text-primary-dark">
+                            Shift Lintas Hari
+                        </span>
                         @endif
                     </div>
                     <p class="mt-2 text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-accent" x-text="formattedServerTime">
@@ -48,12 +47,21 @@
                     </p>
                 </div>
 
-                <div class="text-left sm:text-right">
-                    <span class="block text-xs font-semibold text-white/80">Status Sesi</span>
-                    <span
-                        class="mt-1 inline-flex items-center rounded-xl bg-white/15 px-3.5 py-1.5 text-xs font-bold"
-                        x-text="mode === 'clock_in' ? 'Menunggu Absen Masuk' : (mode === 'clock_out' ? 'Sedang Bekerja (Siap Pulang)' : 'Absensi Selesai')"
-                    ></span>
+                <div class="text-left sm:text-right space-y-2">
+                    <div>
+                        <span class="block text-xs font-semibold text-white/80">Status Sesi</span>
+                        <span
+                            class="mt-1 inline-flex items-center rounded-xl bg-white/15 px-3.5 py-1.5 text-xs font-bold"
+                            x-text="mode === 'clock_in' ? 'Menunggu Absen Masuk' : (mode === 'clock_out' ? 'Sedang Bekerja (Siap Pulang)' : 'Absensi Selesai')"></span>
+                    </div>
+                    <div>
+                        <a
+                            href="{{ $historyRoute }}"
+                            class="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-white/12 hover:bg-white/20 px-3.5 py-2 text-xs font-bold text-white transition">
+                            <x-nav-icon name="history" class="h-4 w-4 text-accent" aria-hidden="true" />
+                            <span>Riwayat Absensi Saya</span>
+                        </a>
+                    </div>
                 </div>
             </div>
 
@@ -67,8 +75,7 @@
                         type="button"
                         x-show="mode !== 'completed'"
                         @click="startCamera()"
-                        class="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-surface-muted hover:bg-primary-soft border border-border px-3.5 py-2 text-xs font-bold text-primary-dark transition cursor-pointer shrink-0"
-                    >
+                        class="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-surface-muted hover:bg-primary-soft border border-border px-3.5 py-2 text-xs font-bold text-primary-dark transition cursor-pointer shrink-0">
                         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
                             <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
                             <path d="M21 3v5h-5" />
@@ -87,7 +94,7 @@
                         <h3 class="text-base font-bold text-primary-dark">Absensi Hari Ini Sudah Lengkap</h3>
                         <p class="text-xs text-ink-muted">Anda telah menyelesaikan Clock-In dan Clock-Out untuk sesi kerja ini.</p>
                         <div class="pt-2">
-                            <a href="{{ route('employee.attendance.history') }}" class="inline-flex items-center min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2.5 text-xs font-bold text-white transition">
+                            <a href="{{ $historyRoute }}" class="inline-flex items-center min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2.5 text-xs font-bold text-white transition">
                                 Lihat Riwayat Absensi
                             </a>
                         </div>
@@ -102,8 +109,7 @@
                             playsinline
                             muted
                             class="h-full w-full object-cover -scale-x-100"
-                            x-show="cameraStatus === 'ready'"
-                        ></video>
+                            x-show="cameraStatus === 'ready'"></video>
 
                         <canvas x-ref="canvasEl" class="hidden"></canvas>
 
@@ -137,8 +143,7 @@
                             <button
                                 type="button"
                                 @click="startCamera()"
-                                class="min-h-[44px] rounded-xl bg-accent px-4 py-2 text-xs font-bold text-primary-dark cursor-pointer"
-                            >
+                                class="min-h-[44px] rounded-xl bg-accent px-4 py-2 text-xs font-bold text-primary-dark cursor-pointer">
                                 Coba Aktifkan Kamera Lagi
                             </button>
                         </div>
@@ -164,8 +169,7 @@
                         :class="mode === 'clock_in'
                             ? 'bg-primary hover:bg-primary-hover text-white disabled:opacity-50'
                             : 'bg-accent hover:bg-accent-hover text-primary-dark disabled:opacity-50'"
-                        class="w-full min-h-[52px] rounded-2xl px-5 py-3.5 text-sm font-bold transition flex items-center justify-center gap-2.5 cursor-pointer disabled:cursor-not-allowed"
-                    >
+                        class="w-full min-h-[52px] rounded-2xl px-5 py-3.5 text-sm font-bold transition flex items-center justify-center gap-2.5 cursor-pointer disabled:cursor-not-allowed">
                         <template x-if="submitting">
                             <span class="h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin" aria-hidden="true"></span>
                         </template>
@@ -187,8 +191,7 @@
                     <img
                         :src="lastPhotoPreviewUrl"
                         alt="Pratinjau foto selfie ber-watermark WebP"
-                        class="h-28 w-36 rounded-xl object-cover border border-border shrink-0"
-                    >
+                        class="h-28 w-36 rounded-xl object-cover border border-border shrink-0">
                     <div class="text-xs space-y-1 text-center sm:text-left">
                         <p class="font-bold text-primary-dark">Bukti Foto Selfie Terkirim (WebP)</p>
                         <p class="text-ink-muted">
@@ -205,48 +208,48 @@
                 <h2 class="text-sm font-bold text-primary-dark">Jadwal Shift &amp; Sesi</h2>
 
                 @if ($shift)
-                    <div class="mt-3.5 grid grid-cols-2 gap-3 text-xs">
-                        <div class="rounded-xl bg-surface-muted p-3">
-                            <span class="block text-xs text-ink-muted">Nama Shift</span>
-                            <span class="mt-0.5 block font-bold text-primary-dark">{{ $shift->name }}</span>
-                        </div>
-                        <div class="rounded-xl bg-surface-muted p-3">
-                            <span class="block text-xs text-ink-muted">Jam Kerja</span>
-                            <span class="mt-0.5 block font-bold text-primary-dark tabular-nums">{{ $shift->formattedTimeRange() }}</span>
-                        </div>
-                        <div class="rounded-xl bg-surface-muted p-3">
-                            <span class="block text-xs text-ink-muted">Toleransi Telat</span>
-                            <span class="mt-0.5 block font-bold text-primary-dark">{{ $shift->late_tolerance_minutes }} menit</span>
-                        </div>
-                        <div class="rounded-xl bg-surface-muted p-3">
-                            <span class="block text-xs text-ink-muted">Mode Lokasi</span>
-                            <span class="mt-0.5 block font-bold {{ $user->is_flexible_location ? 'text-accent-strong' : 'text-primary-dark' }}">
-                                {{ $user->is_flexible_location ? 'Tim Lapangan' : 'Geofence Kantor' }}
-                            </span>
-                        </div>
+                <div class="mt-3.5 grid grid-cols-2 gap-3 text-xs">
+                    <div class="rounded-xl bg-surface-muted p-3">
+                        <span class="block text-xs text-ink-muted">Nama Shift</span>
+                        <span class="mt-0.5 block font-bold text-primary-dark">{{ $shift->name }}</span>
                     </div>
+                    <div class="rounded-xl bg-surface-muted p-3">
+                        <span class="block text-xs text-ink-muted">Jam Kerja</span>
+                        <span class="mt-0.5 block font-bold text-primary-dark tabular-nums">{{ $shift->formattedTimeRange() }}</span>
+                    </div>
+                    <div class="rounded-xl bg-surface-muted p-3">
+                        <span class="block text-xs text-ink-muted">Toleransi Telat</span>
+                        <span class="mt-0.5 block font-bold text-primary-dark">{{ $shift->late_tolerance_minutes }} menit</span>
+                    </div>
+                    <div class="rounded-xl bg-surface-muted p-3">
+                        <span class="block text-xs text-ink-muted">Mode Lokasi</span>
+                        <span class="mt-0.5 block font-bold {{ $user->is_flexible_location ? 'text-accent-strong' : 'text-primary-dark' }}">
+                            {{ $user->is_flexible_location ? 'Tim Lapangan' : 'Geofence Kantor' }}
+                        </span>
+                    </div>
+                </div>
                 @else
-                    <p class="mt-2 text-xs font-semibold text-danger">Belum ada konfigurasi shift kerja. Hubungi HRD.</p>
+                <p class="mt-2 text-xs font-semibold text-danger">Belum ada konfigurasi shift kerja. Hubungi HRD.</p>
                 @endif
 
                 @if ($activeAttendance && $activeAttendance->clock_in_at)
-                    <div class="mt-4 pt-4 border-t border-border space-y-2 text-xs">
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <span class="text-ink-muted">Masuk:</span>
-                                <strong class="text-primary-dark tabular-nums">{{ $activeAttendance->clock_in_at->format('H:i:s') }}</strong>
-                            </div>
-                            <div>
-                                <span class="text-ink-muted">Pulang:</span>
-                                <strong class="text-primary-dark tabular-nums">{{ $activeAttendance->clock_out_at?->format('H:i:s') ?? '--:--:--' }}</strong>
-                            </div>
+                <div class="mt-4 pt-4 border-t border-border space-y-2 text-xs">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <span class="text-ink-muted">Masuk:</span>
+                            <strong class="text-primary-dark tabular-nums">{{ $activeAttendance->clock_in_at->format('H:i:s') }}</strong>
                         </div>
-                        @if ($mode === 'clock_out')
-                            <p class="rounded-xl bg-primary-soft px-3 py-2 text-xs text-primary-dark">
-                                Jam pulang fleksibel: Anda dapat melakukan Clock-Out kapan saja pada hari kerja ini tanpa potongan pulang lebih awal.
-                            </p>
-                        @endif
+                        <div>
+                            <span class="text-ink-muted">Pulang:</span>
+                            <strong class="text-primary-dark tabular-nums">{{ $activeAttendance->clock_out_at?->format('H:i:s') ?? '--:--:--' }}</strong>
+                        </div>
                     </div>
+                    @if ($mode === 'clock_out')
+                    <p class="rounded-xl bg-primary-soft px-3 py-2 text-xs text-primary-dark">
+                        Jam pulang fleksibel: Anda dapat melakukan Clock-Out kapan saja pada hari kerja ini tanpa potongan pulang lebih awal.
+                    </p>
+                    @endif
+                </div>
                 @endif
             </div>
 
@@ -259,23 +262,22 @@
                     <button
                         type="button"
                         @click="refreshLocation()"
-                        class="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-primary-soft hover:bg-primary hover:text-white px-3.5 py-2 text-xs font-bold text-primary-dark transition cursor-pointer shrink-0"
-                    >
+                        class="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-primary-soft hover:bg-primary hover:text-white px-3.5 py-2 text-xs font-bold text-primary-dark transition cursor-pointer shrink-0">
                         <x-nav-icon name="map-pin" class="h-4 w-4" aria-hidden="true" />
                         <span>Perbarui GPS</span>
                     </button>
                 </div>
 
                 @if ($office)
-                    <div class="rounded-xl bg-surface-muted p-3.5 text-xs space-y-1 border border-border">
-                        <div class="flex items-center justify-between gap-2">
-                            <span class="font-bold text-primary-dark">{{ $office->name }}</span>
-                            <span class="rounded-lg bg-surface px-2.5 py-0.5 text-xs font-bold text-primary-dark border border-border">
-                                Radius {{ $office->radius_meters }}m
-                            </span>
-                        </div>
-                        <p class="text-ink-muted leading-relaxed">{{ $office->address }}</p>
+                <div class="rounded-xl bg-surface-muted p-3.5 text-xs space-y-1 border border-border">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="font-bold text-primary-dark">{{ $office->name }}</span>
+                        <span class="rounded-lg bg-surface px-2.5 py-0.5 text-xs font-bold text-primary-dark border border-border">
+                            Radius {{ $office->radius_meters }}m
+                        </span>
                     </div>
+                    <p class="text-ink-muted leading-relaxed">{{ $office->address }}</p>
+                </div>
                 @endif
 
                 <div x-show="gpsStatus === 'loading'" role="status" class="rounded-xl bg-primary-soft px-4 py-3 text-xs font-semibold text-primary-dark flex items-center gap-2.5">
@@ -292,16 +294,14 @@
                             <span
                                 class="mt-0.5 block text-base font-bold tabular-nums"
                                 :class="locationAllowed ? 'text-success' : 'text-danger'"
-                                x-text="distanceMeters !== null ? distanceMeters + ' m' : '-'"
-                            ></span>
+                                x-text="distanceMeters !== null ? distanceMeters + ' m' : '-'"></span>
                         </div>
                         <div class="rounded-xl border border-border p-3">
                             <span class="block text-xs text-ink-muted">Akurasi Sinyal</span>
                             <span
                                 class="mt-0.5 block text-base font-bold tabular-nums"
                                 :class="accuracy <= 100 ? 'text-primary-dark' : 'text-danger'"
-                                x-text="accuracy !== null ? '±' + accuracy + ' m' : '-'"
-                            ></span>
+                                x-text="accuracy !== null ? '±' + accuracy + ' m' : '-'"></span>
                         </div>
                     </div>
 
@@ -310,8 +310,7 @@
                         :class="withinRadius
                             ? 'bg-success-soft text-success border-success/25'
                             : (isFlexibleLocation ? 'bg-primary-soft text-primary-dark border-primary/25' : 'bg-danger-soft text-danger border-danger/25')"
-                        class="rounded-xl border px-3.5 py-2.5 text-xs font-bold"
-                    >
+                        class="rounded-xl border px-3.5 py-2.5 text-xs font-bold">
                         <span x-show="withinRadius">Anda berada di dalam radius kantor. Siap melakukan absensi.</span>
                         <span x-show="!withinRadius && isFlexibleLocation">Di luar radius kantor, diizinkan sebagai Dinas Luar (Tim Lapangan).</span>
                         <span x-show="!withinRadius && !isFlexibleLocation">
@@ -325,8 +324,7 @@
                             :href="'https://www.google.com/maps?q=' + latitude + ',' + longitude"
                             target="_blank"
                             rel="noopener noreferrer"
-                            class="font-bold text-primary-dark hover:text-accent-strong underline underline-offset-2"
-                        >
+                            class="font-bold text-primary-dark hover:text-accent-strong underline underline-offset-2">
                             Buka Peta
                         </a>
                     </div>
@@ -338,8 +336,7 @@
                             title="Peta lokasi GPS Anda"
                             class="h-full w-full border-0"
                             loading="lazy"
-                            referrerpolicy="no-referrer-when-downgrade"
-                        ></iframe>
+                            referrerpolicy="no-referrer-when-downgrade"></iframe>
                     </div>
                 </div>
             </div>

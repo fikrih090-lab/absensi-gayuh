@@ -34,14 +34,14 @@ class ReportController extends Controller
             ->withQueryString();
 
         $divisions = User::query()
-            ->employees()
+            ->attendanceTracked()
             ->select('division')
             ->distinct()
             ->orderBy('division')
             ->pluck('division');
 
         $employees = User::query()
-            ->employees()
+            ->attendanceTracked()
             ->orderBy('name')
             ->get(['id', 'employee_code', 'name', 'division']);
 

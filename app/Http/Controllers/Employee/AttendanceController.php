@@ -59,6 +59,8 @@ class AttendanceController extends Controller
         $workDate = $openSession?->work_date
             ?? ($shiftContext !== null ? CarbonImmutable::parse($shiftContext['work_date'], config('app.timezone', 'Asia/Jakarta')) : $now);
 
+        $isHrd = $user->isHrd();
+
         return view('employee.attendance.index', [
             'user' => $user,
             'now' => $now,
@@ -67,6 +69,10 @@ class AttendanceController extends Controller
             'workDate' => $workDate,
             'activeAttendance' => $activeAttendance,
             'mode' => $mode,
+            'pageTitle' => $isHrd ? 'Absensi Saya (Live Selfie)' : 'Absensi Live Selfie',
+            'clockInRoute' => $isHrd ? route('admin.attendance.clock-in') : route('employee.attendance.clock-in'),
+            'clockOutRoute' => $isHrd ? route('admin.attendance.clock-out') : route('employee.attendance.clock-out'),
+            'historyRoute' => $isHrd ? route('admin.attendance.history') : route('employee.attendance.history'),
         ]);
     }
 
@@ -144,7 +150,12 @@ class AttendanceController extends Controller
 
         $totalWorkMinutes = (int) $attendances->sum(fn ($att): int => $att->workDurationMinutes() ?? 0);
 
+        $isHrd = $user->isHrd();
+
         return view('employee.attendance.history', [
+            'pageTitle' => $isHrd ? 'Riwayat Absensi Saya' : 'Riwayat Absensi',
+            'historyRoute' => $isHrd ? route('admin.attendance.history') : route('employee.attendance.history'),
+            'attendanceRoute' => $isHrd ? route('admin.attendance.self') : route('employee.attendance.index'),
             'selectedMonth' => $selectedMonth,
             'monthInputValue' => $selectedMonth->format('Y-m'),
             'attendances' => $attendances,

@@ -38,6 +38,7 @@ class PenaltyController extends Controller
 
         $activePenalties = $penalties->where('is_waived', false);
         $activeTotal = (float) $activePenalties->sum('amount');
+        $activeLeaveDeductionDays = (int) $activePenalties->sum('leave_deduction_days');
 
         return view('employee.penalties.index', [
             'selectedMonth' => $selectedMonth,
@@ -46,6 +47,7 @@ class PenaltyController extends Controller
             'summary' => [
                 'active_total_amount' => $activeTotal,
                 'formatted_active_total' => 'Rp '.number_format($activeTotal, 0, ',', '.'),
+                'active_leave_deduction_days' => $activeLeaveDeductionDays,
                 'active_count' => $activePenalties->count(),
                 'waived_count' => $penalties->where('is_waived', true)->count(),
                 'missing_clock_out_count' => $penalties->where('penalty_type', PenaltyRuleType::NoClockOut)->count(),

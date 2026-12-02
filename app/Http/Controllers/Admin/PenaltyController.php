@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Enums\PenaltyRuleType;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\ApplyLeaveDeductionRequest;
 use App\Http\Requests\Admin\StorePenaltyRuleRequest;
 use App\Http\Requests\Admin\UpdatePenaltyRuleRequest;
 use App\Http\Requests\Admin\WaivePenaltyRequest;
@@ -14,6 +15,7 @@ use App\Services\PenaltyService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 
@@ -41,17 +43,26 @@ class PenaltyController extends Controller
         $startStr = $selectedMonth->startOfMonth()->toDateString();
         $endStr = $selectedMonth->endOfMonth()->toDateString();
 
-        $baseMonthQuery = AttendancePenalty::query()
-            ->whereBetween('penalty_date', [$startStr, $endStr]);
+        $summaryRow = DB::table('attendance_penalties')
+            ->whereBetween('penalty_date', [$startStr, $endStr])
+            ->selectRaw(
+                'COALESCE(SUM(CASE WHEN is_waived = 0 THEN amount ELSE 0 END), 0) as active_amount, '
+                .'COALESCE(SUM(CASE WHEN is_waived = 0 THEN leave_deduction_days ELSE 0 END), 0) as active_leave_deduction_days, '
+                .'COALESCE(SUM(CASE WHEN is_waived = 0 THEN 1 ELSE 0 END), 0) as active_count, '
+                .'COALESCE(SUM(CASE WHEN is_waived = 1 THEN 1 ELSE 0 END), 0) as waived_count, '
+                .'COALESCE(SUM(CASE WHEN penalty_type = ? THEN 1 ELSE 0 END), 0) as missing_clock_out_count',
+                [PenaltyRuleType::NoClockOut->value]
+            )
+            ->first();
 
-        $monthPenaltiesSummary = (clone $baseMonthQuery)->get(['amount', 'is_waived', 'penalty_type']);
-        $activeAmount = (float) $monthPenaltiesSummary->where('is_waived', false)->sum('amount');
+        $activeAmount = (float) ($summaryRow->active_amount ?? 0);
+        $activeLeaveDeductionDays = (int) ($summaryRow->active_leave_deduction_days ?? 0);
 
         $query = AttendancePenalty::query()
             ->with([
-                'user:id,employee_code,name,division',
+                'user:id,employee_code,name,division,role',
                 'attendance:id,work_date,clock_in_at,clock_out_at,is_missing_clock_out,late_minutes',
-                'penaltyRule:id,name,code,rule_type',
+                'penaltyRule:id,name,code,rule_type,leave_deduction_days',
                 'waivedBy:id,name',
             ])
             ->whereBetween('penalty_date', [$startStr, $endStr])
@@ -62,6 +73,8 @@ class PenaltyController extends Controller
             $query->active();
         } elseif ($statusFilter === 'waived') {
             $query->waived();
+        } elseif ($statusFilter === 'leave_deduction') {
+            $query->withLeaveDeduction();
         } elseif ($statusFilter === 'missing_clock_out') {
             $query->where(function ($q): void {
                 $q->where('penalty_type', PenaltyRuleType::NoClockOut)
@@ -89,7 +102,7 @@ class PenaltyController extends Controller
             ->get();
 
         $divisions = User::query()
-            ->employees()
+            ->attendanceTracked()
             ->select('division')
             ->distinct()
             ->orderBy('division')
@@ -112,9 +125,10 @@ class PenaltyController extends Controller
             'stats' => [
                 'active_amount' => $activeAmount,
                 'formatted_active_amount' => 'Rp '.number_format($activeAmount, 0, ',', '.'),
-                'active_count' => $monthPenaltiesSummary->where('is_waived', false)->count(),
-                'waived_count' => $monthPenaltiesSummary->where('is_waived', true)->count(),
-                'missing_clock_out_count' => $monthPenaltiesSummary->where('penalty_type', PenaltyRuleType::NoClockOut)->count(),
+                'active_leave_deduction_days' => $activeLeaveDeductionDays,
+                'active_count' => (int) ($summaryRow->active_count ?? 0),
+                'waived_count' => (int) ($summaryRow->waived_count ?? 0),
+                'missing_clock_out_count' => (int) ($summaryRow->missing_clock_out_count ?? 0),
                 'active_rules_count' => $rules->where('is_active', true)->count(),
             ],
         ]);
@@ -133,6 +147,7 @@ class PenaltyController extends Controller
         }
 
         $isLateRule = $ruleType !== PenaltyRuleType::NoClockOut;
+        [$amount, $maxAmount, $leaveDeductionDays] = $this->resolveSanctionPayload($validated, $ruleType);
 
         PenaltyRule::query()->create([
             'code' => strtolower($code),
@@ -141,8 +156,9 @@ class PenaltyController extends Controller
             'description' => isset($validated['description']) ? trim((string) $validated['description']) : null,
             'min_late_minutes' => $isLateRule ? ($validated['min_late_minutes'] ?? 1) : null,
             'max_late_minutes' => $ruleType === PenaltyRuleType::LateTiered ? ($validated['max_late_minutes'] ?? null) : null,
-            'amount' => $validated['amount'],
-            'max_amount' => $ruleType === PenaltyRuleType::LatePerMinute ? ($validated['max_amount'] ?? null) : null,
+            'amount' => $amount,
+            'max_amount' => $maxAmount,
+            'leave_deduction_days' => $leaveDeductionDays,
             'is_active' => $request->boolean('is_active', true),
         ]);
 
@@ -156,6 +172,7 @@ class PenaltyController extends Controller
         $validated = $request->validated();
         $ruleType = PenaltyRuleType::from($validated['rule_type']);
         $isLateRule = $ruleType !== PenaltyRuleType::NoClockOut;
+        [$amount, $maxAmount, $leaveDeductionDays] = $this->resolveSanctionPayload($validated, $ruleType);
 
         $penaltyRule->update([
             'code' => strtolower(trim($validated['code'])),
@@ -164,8 +181,9 @@ class PenaltyController extends Controller
             'description' => isset($validated['description']) ? trim((string) $validated['description']) : null,
             'min_late_minutes' => $isLateRule ? ($validated['min_late_minutes'] ?? 1) : null,
             'max_late_minutes' => $ruleType === PenaltyRuleType::LateTiered ? ($validated['max_late_minutes'] ?? null) : null,
-            'amount' => $validated['amount'],
-            'max_amount' => $ruleType === PenaltyRuleType::LatePerMinute ? ($validated['max_amount'] ?? null) : null,
+            'amount' => $amount,
+            'max_amount' => $maxAmount,
+            'leave_deduction_days' => $leaveDeductionDays,
             'is_active' => $request->boolean('is_active'),
         ]);
 
@@ -201,12 +219,17 @@ class PenaltyController extends Controller
             ->with('success', "Aturan denda {$name} berhasil dihapus.");
     }
 
-    public function waive(WaivePenaltyRequest $request, AttendancePenalty $attendancePenalty): RedirectResponse
+    public function applyLeaveDeduction(ApplyLeaveDeductionRequest $request, AttendancePenalty $attendancePenalty): RedirectResponse
     {
-        $this->penaltyService->waive(
-            $attendancePenalty,
-            $request->user(),
-            (string) $request->validated('waived_reason'),
+        $days = (int) $request->validated('leave_deduction_days');
+        $clearMonetary = $request->boolean('clear_monetary_amount', true);
+
+        $updated = $this->penaltyService->applyLeaveDeduction(
+            penalty: $attendancePenalty,
+            actor: $request->user(),
+            days: $days,
+            clearMonetaryAmount: $clearMonetary,
+            note: $request->validated('notes'),
         );
 
         return redirect()
@@ -215,6 +238,64 @@ class PenaltyController extends Controller
                 'division' => $request->input('division'),
                 'status' => $request->input('status'),
             ]))
-            ->with('success', "Denda milik {$attendancePenalty->user?->name} berhasil dibebaskan (waived).");
+            ->with('success', "Potong cuti {$days} hari berhasil diterapkan untuk {$updated->user?->name}.");
+    }
+
+    public function waive(WaivePenaltyRequest $request, AttendancePenalty $attendancePenalty): RedirectResponse
+    {
+        $waived = $this->penaltyService->waive(
+            $attendancePenalty,
+            $request->user(),
+            (string) $request->validated('waived_reason'),
+        );
+
+        $message = $waived->is_leave_deducted && $waived->leave_deduction_days > 0
+            ? "Denda milik {$waived->user?->name} berhasil dibebaskan dan {$waived->leave_deduction_days} hari kuota cuti telah dikembalikan."
+            : "Denda milik {$waived->user?->name} berhasil dibebaskan (waived).";
+
+        return redirect()
+            ->route('admin.penalties.index', array_filter([
+                'month' => $request->input('month'),
+                'division' => $request->input('division'),
+                'status' => $request->input('status'),
+            ]))
+            ->with('success', $message);
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array{0: float, 1: ?float, 2: int}
+     */
+    private function resolveSanctionPayload(array $validated, PenaltyRuleType $ruleType): array
+    {
+        $mode = (string) ($validated['sanction_mode'] ?? '');
+        $rawAmount = (float) ($validated['amount'] ?? 0);
+        $rawLeaveDays = (int) ($validated['leave_deduction_days'] ?? 0);
+
+        if ($mode === 'leave') {
+            return [0.0, null, max(1, $rawLeaveDays)];
+        }
+
+        if ($mode === 'monetary') {
+            $maxAmount = $ruleType === PenaltyRuleType::LatePerMinute && isset($validated['max_amount']) && $validated['max_amount'] !== ''
+                ? (float) $validated['max_amount']
+                : null;
+
+            return [$rawAmount, $maxAmount, 0];
+        }
+
+        if ($mode === 'both') {
+            $maxAmount = $ruleType === PenaltyRuleType::LatePerMinute && isset($validated['max_amount']) && $validated['max_amount'] !== ''
+                ? (float) $validated['max_amount']
+                : null;
+
+            return [$rawAmount, $maxAmount, max(1, $rawLeaveDays)];
+        }
+
+        $maxAmount = $ruleType === PenaltyRuleType::LatePerMinute && isset($validated['max_amount']) && $validated['max_amount'] !== ''
+            ? (float) $validated['max_amount']
+            : null;
+
+        return [$rawAmount, $maxAmount, max(0, $rawLeaveDays)];
     }
 }

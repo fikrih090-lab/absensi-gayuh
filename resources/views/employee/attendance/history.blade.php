@@ -1,4 +1,4 @@
-<x-layouts.app title="Riwayat Absensi">
+<x-layouts.app :title="$pageTitle ?? 'Riwayat Absensi'">
     <div
         x-data="{
             previewModal: false,
@@ -17,22 +17,31 @@
                 <p class="text-xs text-ink-muted mt-0.5">Periode {{ $selectedMonth->translatedFormat('F Y') }}</p>
             </div>
 
-            <form method="GET" action="{{ route('employee.attendance.history') }}" class="flex items-center gap-2">
-                <label for="history-month" class="sr-only">Pilih bulan</label>
-                <input
-                    id="history-month"
-                    type="month"
-                    name="month"
-                    value="{{ $monthInputValue }}"
-                    class="min-h-[44px] rounded-xl bg-surface-muted border border-border px-3.5 py-2 text-xs font-bold text-primary-dark"
+            <div class="flex flex-wrap items-center gap-2">
+                <a
+                    href="{{ $attendanceRoute }}"
+                    class="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-accent hover:bg-accent-hover px-3.5 py-2 text-xs font-bold text-primary-dark transition"
                 >
-                <button
-                    type="submit"
-                    class="min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2 text-xs font-bold text-white transition cursor-pointer"
-                >
-                    Tampilkan
-                </button>
-            </form>
+                    <x-nav-icon name="camera" class="h-4 w-4" aria-hidden="true" />
+                    <span>Absensi Selfie</span>
+                </a>
+                <form method="GET" action="{{ $historyRoute }}" class="flex items-center gap-2">
+                    <label for="history-month" class="sr-only">Pilih bulan</label>
+                    <input
+                        id="history-month"
+                        type="month"
+                        name="month"
+                        value="{{ $monthInputValue }}"
+                        class="min-h-[44px] rounded-xl bg-surface-muted border border-border px-3.5 py-2 text-xs font-bold text-primary-dark"
+                    >
+                    <button
+                        type="submit"
+                        class="min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2 text-xs font-bold text-white transition cursor-pointer"
+                    >
+                        Tampilkan
+                    </button>
+                </form>
+            </div>
         </div>
 
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -212,7 +221,7 @@
             role="dialog"
             aria-modal="true"
             aria-labelledby="history-preview-title"
-            class="fixed inset-0 z-50 flex items-center justify-center bg-primary-dark/55 backdrop-blur-xs p-4"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-primary-dark/60 p-4"
             @click.self="previewModal = false"
         >
             <div class="w-full max-w-xl rounded-2xl bg-surface p-6 shadow-float border border-border max-h-[90vh] overflow-y-auto">

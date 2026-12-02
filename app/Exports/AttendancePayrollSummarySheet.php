@@ -46,6 +46,7 @@ class AttendancePayrollSummarySheet implements FromArray, ShouldAutoSize, WithHe
             'Total Jam Kerja',
             'Tidak Absen Pulang',
             'Total Denda (Rp)',
+            'Potong Cuti (Hari)',
             'Anomali / Flagged',
         ];
     }
@@ -71,6 +72,7 @@ class AttendancePayrollSummarySheet implements FromArray, ShouldAutoSize, WithHe
             $row['formatted_work_hours'],
             $row['missing_clock_out'],
             (int) round((float) ($row['total_penalty_amount'] ?? 0)),
+            (int) ($row['leave_deduction_days'] ?? 0),
             $row['flagged'],
         ])->all();
     }

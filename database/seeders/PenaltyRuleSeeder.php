@@ -20,6 +20,7 @@ class PenaltyRuleSeeder extends Seeder
                 'max_late_minutes' => 15,
                 'amount' => 15000.00,
                 'max_amount' => null,
+                'leave_deduction_days' => 0,
                 'is_active' => true,
             ],
             [
@@ -31,6 +32,7 @@ class PenaltyRuleSeeder extends Seeder
                 'max_late_minutes' => 30,
                 'amount' => 30000.00,
                 'max_amount' => null,
+                'leave_deduction_days' => 0,
                 'is_active' => true,
             ],
             [
@@ -42,6 +44,7 @@ class PenaltyRuleSeeder extends Seeder
                 'max_late_minutes' => null,
                 'amount' => 50000.00,
                 'max_amount' => null,
+                'leave_deduction_days' => 0,
                 'is_active' => true,
             ],
             [
@@ -53,6 +56,19 @@ class PenaltyRuleSeeder extends Seeder
                 'max_late_minutes' => null,
                 'amount' => 2000.00,
                 'max_amount' => 100000.00,
+                'leave_deduction_days' => 0,
+                'is_active' => false,
+            ],
+            [
+                'code' => 'late_cuti_1_day',
+                'rule_type' => PenaltyRuleType::LateTiered,
+                'name' => 'Telat Berat Potong Cuti (>= 60 Menit)',
+                'description' => 'Contoh skema sanksi potong 1 hari kuota cuti tahunan tanpa denda nominal (nonaktif secara default, aktifkan bila diperlukan).',
+                'min_late_minutes' => 60,
+                'max_late_minutes' => null,
+                'amount' => 0.00,
+                'max_amount' => null,
+                'leave_deduction_days' => 1,
                 'is_active' => false,
             ],
             [
@@ -64,6 +80,7 @@ class PenaltyRuleSeeder extends Seeder
                 'max_late_minutes' => null,
                 'amount' => 50000.00,
                 'max_amount' => null,
+                'leave_deduction_days' => 0,
                 'is_active' => true,
             ],
         ];

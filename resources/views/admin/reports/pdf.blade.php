@@ -107,14 +107,47 @@
             border: 1px solid #E2E6EE;
             vertical-align: top;
         }
-        table.data tr:nth-child(even) td { background: #FAFBFD; }
-        .text-center { text-align: center !important; }
-        .badge-flag { color: #8F5008; font-weight: bold; }
-        .badge-missing { color: #B42323; font-weight: bold; }
-        .sig-table { width: 100%; margin-top: 20px; border-collapse: collapse; }
-        .sig-table td { width: 33.3%; text-align: center; vertical-align: top; font-size: 9px; }
-        .sig-space { height: 48px; }
-        .sig-line { border-top: 1px solid #4A5578; width: 150px; margin: 0 auto 4px auto; }
+
+        table.data tr:nth-child(even) td {
+            background: #FAFBFD;
+        }
+
+        .text-center {
+            text-align: center !important;
+        }
+
+        .badge-flag {
+            color: #8F5008;
+            font-weight: bold;
+        }
+
+        .badge-missing {
+            color: #B42323;
+            font-weight: bold;
+        }
+
+        .sig-table {
+            width: 100%;
+            margin-top: 20px;
+            border-collapse: collapse;
+        }
+
+        .sig-table td {
+            width: 33.3%;
+            text-align: center;
+            vertical-align: top;
+            font-size: 9px;
+        }
+
+        .sig-space {
+            height: 48px;
+        }
+
+        .sig-line {
+            border-top: 1px solid #4A5578;
+            width: 150px;
+            margin: 0 auto 4px auto;
+        }
     </style>
 </head>
 
@@ -133,7 +166,7 @@
                         &nbsp;|&nbsp; Karyawan: <strong>{{ $selectedEmployee->name }} ({{ $selectedEmployee->employee_code }})</strong>
                         @endif
                         @if (! empty($onlyMissingClockOut))
-                            &nbsp;|&nbsp; Filter: <strong>Tidak Absen Pulang</strong>
+                        &nbsp;|&nbsp; Filter: <strong>Tidak Absen Pulang</strong>
                         @endif
                     </div>
                 </td>
@@ -147,14 +180,38 @@
 
     <table class="kpi-table">
         <tr>
-            <td class="kpi-box"><div class="kpi-label">Karyawan</div><div class="kpi-val">{{ $report['totals']['employees'] }}</div></td>
-            <td class="kpi-box"><div class="kpi-label">Total Kehadiran</div><div class="kpi-val">{{ $report['totals']['attended'] }}</div></td>
-            <td class="kpi-box"><div class="kpi-label">Total Terlambat</div><div class="kpi-val">{{ $report['totals']['late'] }}x ({{ $report['totals']['late_minutes'] }} mnt)</div></td>
-            <td class="kpi-box"><div class="kpi-label">Total Hari Izin/Cuti</div><div class="kpi-val">{{ $report['totals']['leave_days'] }}</div></td>
-            <td class="kpi-box"><div class="kpi-label">Total Jam Kerja</div><div class="kpi-val">{{ $report['totals']['formatted_work_hours'] }}</div></td>
-            <td class="kpi-box"><div class="kpi-label">Tidak Absen Pulang</div><div class="kpi-val">{{ $report['totals']['missing_clock_out'] }}</div></td>
-            <td class="kpi-box"><div class="kpi-label">Total Denda (Rp)</div><div class="kpi-val">{{ $report['totals']['formatted_penalty'] }}</div></td>
-            <td class="kpi-box"><div class="kpi-label">Flag Anomali</div><div class="kpi-val">{{ $report['totals']['flagged'] }}</div></td>
+            <td class="kpi-box">
+                <div class="kpi-label">Karyawan</div>
+                <div class="kpi-val">{{ $report['totals']['employees'] }}</div>
+            </td>
+            <td class="kpi-box">
+                <div class="kpi-label">Total Kehadiran</div>
+                <div class="kpi-val">{{ $report['totals']['attended'] }}</div>
+            </td>
+            <td class="kpi-box">
+                <div class="kpi-label">Total Terlambat</div>
+                <div class="kpi-val">{{ $report['totals']['late'] }}x ({{ $report['totals']['late_minutes'] }} mnt)</div>
+            </td>
+            <td class="kpi-box">
+                <div class="kpi-label">Total Hari Izin/Cuti</div>
+                <div class="kpi-val">{{ $report['totals']['leave_days'] }}</div>
+            </td>
+            <td class="kpi-box">
+                <div class="kpi-label">Total Jam Kerja</div>
+                <div class="kpi-val">{{ $report['totals']['formatted_work_hours'] }}</div>
+            </td>
+            <td class="kpi-box">
+                <div class="kpi-label">Tidak Absen Pulang</div>
+                <div class="kpi-val">{{ $report['totals']['missing_clock_out'] }}</div>
+            </td>
+            <td class="kpi-box">
+                <div class="kpi-label">Total Denda (Rp)</div>
+                <div class="kpi-val">{{ $report['totals']['formatted_penalty'] }}</div>
+            </td>
+            <td class="kpi-box">
+                <div class="kpi-label">Flag Anomali</div>
+                <div class="kpi-val">{{ $report['totals']['flagged'] }}</div>
+            </td>
         </tr>
     </table>
 
@@ -177,33 +234,35 @@
                 <th class="text-center">Jam Kerja</th>
                 <th class="text-center">Tdk Pulang</th>
                 <th class="text-center">Total Denda (Rp)</th>
+                <th class="text-center">Potong Cuti</th>
                 <th class="text-center">Flag</th>
             </tr>
         </thead>
         <tbody>
             @forelse ($report['summary_rows'] as $row)
-                <tr>
-                    <td><strong>{{ $row['employee_code'] }}</strong></td>
-                    <td>{{ $row['name'] }}</td>
-                    <td>{{ $row['division'] }}</td>
-                    <td class="text-center"><strong>{{ $row['total_attended'] }}</strong></td>
-                    <td class="text-center">{{ $row['present'] }}</td>
-                    <td class="text-center">{{ $row['late'] }}</td>
-                    <td class="text-center">{{ $row['total_late_minutes'] }}</td>
-                    <td class="text-center">{{ $row['field_duty'] }}</td>
-                    <td class="text-center">{{ $row['sakit'] }}</td>
-                    <td class="text-center">{{ $row['izin'] }}</td>
-                    <td class="text-center">{{ $row['cuti'] }}</td>
-                    <td class="text-center">{{ $row['absent'] }}</td>
-                    <td class="text-center">{{ $row['formatted_work_hours'] }}</td>
-                    <td class="text-center {{ $row['missing_clock_out'] > 0 ? 'badge-missing' : '' }}">{{ $row['missing_clock_out'] }}</td>
-                    <td class="text-center {{ $row['total_penalty_amount'] > 0 ? 'badge-missing' : '' }}">{{ $row['formatted_penalty'] }}</td>
-                    <td class="text-center {{ $row['flagged'] > 0 ? 'badge-flag' : '' }}">{{ $row['flagged'] }}</td>
-                </tr>
+            <tr>
+                <td><strong>{{ $row['employee_code'] }}</strong></td>
+                <td>{{ $row['name'] }}</td>
+                <td>{{ $row['division'] }}</td>
+                <td class="text-center"><strong>{{ $row['total_attended'] }}</strong></td>
+                <td class="text-center">{{ $row['present'] }}</td>
+                <td class="text-center">{{ $row['late'] }}</td>
+                <td class="text-center">{{ $row['total_late_minutes'] }}</td>
+                <td class="text-center">{{ $row['field_duty'] }}</td>
+                <td class="text-center">{{ $row['sakit'] }}</td>
+                <td class="text-center">{{ $row['izin'] }}</td>
+                <td class="text-center">{{ $row['cuti'] }}</td>
+                <td class="text-center">{{ $row['absent'] }}</td>
+                <td class="text-center">{{ $row['formatted_work_hours'] }}</td>
+                <td class="text-center {{ $row['missing_clock_out'] > 0 ? 'badge-missing' : '' }}">{{ $row['missing_clock_out'] }}</td>
+                <td class="text-center {{ $row['total_penalty_amount'] > 0 ? 'badge-missing' : '' }}">{{ $row['formatted_penalty'] }}</td>
+                <td class="text-center {{ ($row['leave_deduction_days'] ?? 0) > 0 ? 'badge-missing' : '' }}">{{ $row['leave_deduction_days'] ?? 0 }} hr</td>
+                <td class="text-center {{ $row['flagged'] > 0 ? 'badge-flag' : '' }}">{{ $row['flagged'] }}</td>
+            </tr>
             @empty
-                <tr>
-                    <td colspan="16" class="text-center">Tidak ada data pada periode ini.</td>
-                </tr>
+            <tr>
+                <td colspan="17" class="text-center">Tidak ada data pada periode ini.</td>
+            </tr>
             @endforelse
         </tbody>
     </table>
@@ -229,35 +288,41 @@
         </thead>
         <tbody>
             @forelse ($report['detail_rows'] as $att)
-                @php
-                    $pdfNotes = [];
-                    if ($att->is_missing_clock_out) {
-                        $pdfNotes[] = 'Tidak Absen Pulang';
-                    }
-                    if ($att->is_flagged && $att->flag_reason) {
-                        $pdfNotes[] = $att->flag_reason;
-                    }
-                    $pdfRowPenalty = (float) $att->penalties->sum('amount');
-                @endphp
-                <tr>
-                    <td>{{ $att->work_date->format('d/m/Y') }}</td>
-                    <td>{{ $att->user?->employee_code ?? '-' }}</td>
-                    <td>{{ $att->user?->name ?? '-' }}</td>
-                    <td>{{ $att->user?->division ?? '-' }}</td>
-                    <td>{{ $att->shift?->name ?? '-' }}</td>
-                    <td>{{ $att->clock_in_at?->format('H:i') ?? '-' }}</td>
-                    <td class="{{ $att->is_missing_clock_out ? 'badge-missing' : '' }}">
-                        {{ $att->clock_out_at?->format('H:i') ?? ($att->is_missing_clock_out ? 'Tidak Absen Pulang' : '-') }}
-                    </td>
-                    <td>{{ $att->formattedWorkDuration() ?? '-' }}</td>
-                    <td class="text-center">{{ $att->late_minutes }} mnt</td>
-                    <td class="text-center">{{ $att->distance_in_meters !== null ? $att->distance_in_meters.'m' : '-' }}</td>
-                    <td>{{ $att->status->label() }}</td>
-                    <td class="text-center {{ $pdfRowPenalty > 0 ? 'badge-missing' : '' }}">Rp {{ number_format($pdfRowPenalty, 0, ',', '.') }}</td>
-                    <td class="{{ $att->is_missing_clock_out ? 'badge-missing' : ($att->is_flagged ? 'badge-flag' : '') }}">
-                        {{ $pdfNotes !== [] ? implode('; ', $pdfNotes) : '-' }}
-                    </td>
-                </tr>
+            @php
+            $pdfNotes = [];
+            if ($att->is_missing_clock_out) {
+            $pdfNotes[] = 'Tidak Absen Pulang';
+            }
+            if ($att->is_flagged && $att->flag_reason) {
+            $pdfNotes[] = $att->flag_reason;
+            }
+            $pdfRowPenalty = (float) $att->penalties->sum('amount');
+            $pdfRowLeaveDeduct = (int) $att->penalties->sum('leave_deduction_days');
+            @endphp
+            <tr>
+                <td>{{ $att->work_date->format('d/m/Y') }}</td>
+                <td>{{ $att->user?->employee_code ?? '-' }}</td>
+                <td>{{ $att->user?->name ?? '-' }}</td>
+                <td>{{ $att->user?->division ?? '-' }}</td>
+                <td>{{ $att->shift?->name ?? '-' }}</td>
+                <td>{{ $att->clock_in_at?->format('H:i') ?? '-' }}</td>
+                <td class="{{ $att->is_missing_clock_out ? 'badge-missing' : '' }}">
+                    {{ $att->clock_out_at?->format('H:i') ?? ($att->is_missing_clock_out ? 'Tidak Absen Pulang' : '-') }}
+                </td>
+                <td>{{ $att->formattedWorkDuration() ?? '-' }}</td>
+                <td class="text-center">{{ $att->late_minutes }} mnt</td>
+                <td class="text-center">{{ $att->distance_in_meters !== null ? $att->distance_in_meters.'m' : '-' }}</td>
+                <td>{{ $att->status->label() }}</td>
+                <td class="text-center {{ $pdfRowPenalty > 0 || $pdfRowLeaveDeduct > 0 ? 'badge-missing' : '' }}">
+                    Rp {{ number_format($pdfRowPenalty, 0, ',', '.') }}
+                    @if ($pdfRowLeaveDeduct > 0)
+                    <br>Potong {{ $pdfRowLeaveDeduct }} hr cuti
+                    @endif
+                </td>
+                <td class="{{ $att->is_missing_clock_out ? 'badge-missing' : ($att->is_flagged ? 'badge-flag' : '') }}">
+                    {{ $pdfNotes !== [] ? implode('; ', $pdfNotes) : '-' }}
+                </td>
+            </tr>
             @empty
             <tr>
                 <td colspan="13" class="text-center">Belum ada catatan kehadiran harian pada periode ini.</td>

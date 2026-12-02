@@ -1,7 +1,10 @@
 import Alpine from 'alpinejs';
+import { registerPwa } from './pwa';
 import { formatWibLongDate, formatWibTime } from './wib-clock';
 
 window.Alpine = Alpine;
+
+registerPwa(Alpine);
 
 // Syncs display with initial Laravel server timestamp instead of trusting device clock.
 Alpine.data('serverClock', (serverTimestampMs) => ({

@@ -37,6 +37,34 @@ Route::middleware('guest')->group(function (): void {
 Route::middleware(['auth', 'active'])->group(function (): void {
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
 
+    Route::get('/shortcut/absensi', function (Request $request) {
+        $user = $request->user();
+
+        if ($user->isHrd()) {
+            return redirect()->route('admin.attendance.self');
+        }
+
+        if ($user->isAdmin()) {
+            return redirect()->route('admin.dashboard');
+        }
+
+        return redirect()->route('employee.attendance.index');
+    })->name('pwa.shortcut.attendance');
+
+    Route::get('/shortcut/riwayat', function (Request $request) {
+        $user = $request->user();
+
+        if ($user->isHrd()) {
+            return redirect()->route('admin.attendance.history');
+        }
+
+        if ($user->isAdmin()) {
+            return redirect()->route('admin.reports.index');
+        }
+
+        return redirect()->route('employee.attendance.history');
+    })->name('pwa.shortcut.history');
+
     Route::get('/media/absensi/{attendance}/{type}', [MediaController::class, 'attendancePhoto'])
         ->whereIn('type', ['in', 'out'])
         ->name('media.attendance');
@@ -44,7 +72,7 @@ Route::middleware(['auth', 'active'])->group(function (): void {
     Route::get('/media/lampiran/{leaveRequest}', [MediaController::class, 'leaveAttachment'])
         ->name('media.leave');
 
-    Route::middleware('role:employee')->group(function (): void {
+    Route::middleware('role:employee,intern')->group(function (): void {
         Route::get('/cuti', [EmployeeLeaveRequestController::class, 'index'])->name('employee.leaves.index');
         Route::post('/cuti', [EmployeeLeaveRequestController::class, 'store'])
             ->middleware('throttle:10,1')
@@ -70,6 +98,17 @@ Route::middleware(['auth', 'active'])->group(function (): void {
         ->middleware('role:admin,hrd')
         ->group(function (): void {
             Route::get('/dashboard', AdminDashboardController::class)->name('dashboard');
+
+            Route::middleware('role:hrd')->group(function (): void {
+                Route::get('/absensi-saya', [EmployeeAttendanceController::class, 'index'])->name('attendance.self');
+                Route::post('/absensi-saya/clock-in', [EmployeeAttendanceController::class, 'clockIn'])
+                    ->middleware('throttle:20,1')
+                    ->name('attendance.clock-in');
+                Route::post('/absensi-saya/clock-out', [EmployeeAttendanceController::class, 'clockOut'])
+                    ->middleware('throttle:20,1')
+                    ->name('attendance.clock-out');
+                Route::get('/absensi-saya/riwayat', [EmployeeAttendanceController::class, 'history'])->name('attendance.history');
+            });
 
             Route::get('/karyawan', [AdminEmployeeController::class, 'index'])->name('employees.index');
             Route::post('/karyawan', [AdminEmployeeController::class, 'store'])->name('employees.store');
@@ -103,6 +142,7 @@ Route::middleware(['auth', 'active'])->group(function (): void {
             Route::put('/denda/aturan/{penaltyRule}', [AdminPenaltyController::class, 'updateRule'])->name('penalties.rules.update');
             Route::patch('/denda/aturan/{penaltyRule}/toggle', [AdminPenaltyController::class, 'toggleRule'])->name('penalties.rules.toggle');
             Route::delete('/denda/aturan/{penaltyRule}', [AdminPenaltyController::class, 'destroyRule'])->name('penalties.rules.destroy');
+            Route::post('/denda/{attendancePenalty}/potong-cuti', [AdminPenaltyController::class, 'applyLeaveDeduction'])->name('penalties.deduct-leave');
             Route::post('/denda/{attendancePenalty}/waive', [AdminPenaltyController::class, 'waive'])->name('penalties.waive');
 
             Route::get('/laporan', [AdminReportController::class, 'index'])->name('reports.index');

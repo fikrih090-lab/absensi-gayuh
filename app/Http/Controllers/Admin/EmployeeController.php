@@ -51,7 +51,7 @@ class EmployeeController extends Controller
 
         $assignableRoles = $request->user()?->isAdmin()
             ? UserRole::cases()
-            : [UserRole::Hrd, UserRole::Employee];
+            : [UserRole::Hrd, UserRole::Employee, UserRole::Intern];
 
         return view('admin.employees.index', [
             'users' => $query->paginate(12)->withQueryString(),

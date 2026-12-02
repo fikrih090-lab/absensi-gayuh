@@ -52,6 +52,15 @@ class UserFactory extends Factory
         ]);
     }
 
+    public function intern(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'employee_code' => 'PKL-'.strtoupper(fake()->unique()->bothify('###??')),
+            'role' => UserRole::Intern,
+            'division' => 'Magang & PKL',
+        ]);
+    }
+
     public function flexibleLocation(): static
     {
         return $this->state(fn (array $attributes): array => [

@@ -14,7 +14,7 @@ class LeaveBalanceSeeder extends Seeder
     public function run(): void
     {
         $year = (int) now()->year;
-        $employees = User::query()->active()->employees()->get(['id']);
+        $employees = User::query()->active()->leaveQuotaEligible()->get(['id']);
 
         foreach ($employees as $employee) {
             $usedDays = (int) LeaveRequest::query()

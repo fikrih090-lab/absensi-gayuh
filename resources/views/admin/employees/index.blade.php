@@ -30,8 +30,7 @@
             }
         }"
         @keydown.escape.window="createModal = false; editModal = false"
-        class="space-y-6"
-    >
+        class="space-y-6">
         <div class="rounded-2xl bg-surface p-4 sm:p-5 shadow-card border border-border flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <form method="GET" action="{{ route('admin.employees.index') }}" class="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
                 <input
@@ -40,32 +39,28 @@
                     aria-label="Cari karyawan"
                     value="{{ $filters['q'] }}"
                     placeholder="Cari nama, kode, atau email"
-                    class="lg:col-span-5 min-h-[44px] rounded-xl bg-surface-muted border border-border px-3.5 py-2 text-xs text-ink focus:bg-surface focus:border-primary"
-                >
+                    class="lg:col-span-5 min-h-[44px] rounded-xl bg-surface-muted border border-border px-3.5 py-2 text-xs text-ink focus:bg-surface focus:border-primary">
                 <select
                     name="division"
                     aria-label="Filter divisi"
-                    class="lg:col-span-3 min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs font-semibold text-primary-dark"
-                >
+                    class="lg:col-span-3 min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs font-semibold text-primary-dark">
                     <option value="">Semua Divisi</option>
                     @foreach ($divisions as $div)
-                        <option value="{{ $div }}" @selected($filters['division'] === $div)>{{ $div }}</option>
+                    <option value="{{ $div }}" @selected($filters['division']===$div)>{{ $div }}</option>
                     @endforeach
                 </select>
                 <select
                     name="role"
                     aria-label="Filter role"
-                    class="lg:col-span-2 min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs font-semibold text-primary-dark"
-                >
+                    class="lg:col-span-2 min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs font-semibold text-primary-dark">
                     <option value="">Semua Role</option>
                     @foreach ($roles as $r)
-                        <option value="{{ $r->value }}" @selected($filters['role'] === $r->value)>{{ $r->label() }}</option>
+                    <option value="{{ $r->value }}" @selected($filters['role']===$r->value)>{{ $r->label() }}</option>
                     @endforeach
                 </select>
                 <button
                     type="submit"
-                    class="lg:col-span-2 min-h-[44px] rounded-xl bg-primary-soft hover:bg-primary hover:text-white px-3.5 py-2 text-xs font-bold text-primary-dark transition cursor-pointer"
-                >
+                    class="lg:col-span-2 min-h-[44px] rounded-xl bg-primary-soft hover:bg-primary hover:text-white px-3.5 py-2 text-xs font-bold text-primary-dark transition cursor-pointer">
                     Filter
                 </button>
             </form>
@@ -73,18 +68,17 @@
             <button
                 type="button"
                 @click="createModal = true"
-                class="inline-flex items-center justify-center min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2.5 text-xs font-bold text-white transition shrink-0 cursor-pointer"
-            >
+                class="inline-flex items-center justify-center min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2.5 text-xs font-bold text-white transition shrink-0 cursor-pointer">
                 + Tambah Karyawan
             </button>
         </div>
 
         @if ($errors->any())
-            <div role="alert" class="rounded-xl bg-danger-soft border border-danger/25 px-4 py-3 text-xs text-danger space-y-1">
-                @foreach ($errors->all() as $error)
-                    <p class="font-semibold">{{ $error }}</p>
-                @endforeach
-            </div>
+        <div role="alert" class="rounded-xl bg-danger-soft border border-danger/25 px-4 py-3 text-xs text-danger space-y-1">
+            @foreach ($errors->all() as $error)
+            <p class="font-semibold">{{ $error }}</p>
+            @endforeach
+        </div>
         @endif
 
         <div class="rounded-2xl bg-surface shadow-card border border-border overflow-hidden">
@@ -102,119 +96,113 @@
                     </thead>
                     <tbody class="divide-y divide-border">
                         @forelse ($users as $emp)
-                            @php
-                                $canManageTarget = auth()->user()->can('update', $emp);
-                                $canDeleteTarget = auth()->user()->can('delete', $emp);
-                                $editPayload = [
-                                    'employee_code' => $emp->employee_code,
-                                    'name' => $emp->name,
-                                    'email' => $emp->email,
-                                    'role' => $emp->role->value,
-                                    'division' => $emp->division,
-                                    'default_office_id' => $emp->default_office_id,
-                                    'is_flexible_location' => $emp->is_flexible_location,
-                                    'is_active' => $emp->is_active,
-                                ];
-                                $deletePrompt = "Yakin ingin menghapus akun {$emp->name}?";
-                            @endphp
-                            <tr class="hover:bg-surface-subtle transition">
-                                <td class="px-5 py-4">
-                                    <p class="font-bold text-primary-dark">{{ $emp->name }}</p>
-                                    <p class="text-xs text-ink-muted">{{ $emp->employee_code }} &middot; {{ $emp->email }}</p>
-                                </td>
-                                <td class="px-5 py-4">
-                                    <span class="inline-flex rounded-md bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary-dark">
-                                        {{ $emp->role->label() }}
-                                    </span>
-                                    <p class="text-xs text-ink-muted mt-1">{{ $emp->division }}</p>
-                                </td>
-                                <td class="px-5 py-4 text-xs font-medium text-ink-muted">
-                                    {{ $emp->defaultOffice?->name ?? '-' }}
-                                </td>
-                                <td class="px-5 py-4">
-                                    @if ($canManageTarget)
-                                        <form method="POST" action="{{ route('admin.employees.toggle-flexible', $emp) }}">
-                                            @csrf
-                                            @method('PATCH')
-                                            <button
-                                                type="submit"
-                                                @class([
-                                                    'inline-flex items-center gap-1.5 min-h-[44px] rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer',
-                                                    'bg-accent-soft text-accent-strong hover:bg-accent hover:text-primary-dark' => $emp->is_flexible_location,
-                                                    'bg-surface-muted text-ink-muted hover:bg-primary-soft hover:text-primary-dark' => ! $emp->is_flexible_location,
-                                                ])
-                                                title="Ubah mode lokasi fleksibel untuk tim lapangan"
-                                            >
-                                                <span @class(['h-2 w-2 rounded-full', 'bg-accent-strong' => $emp->is_flexible_location, 'bg-ink-muted' => ! $emp->is_flexible_location]) aria-hidden="true"></span>
-                                                <span>{{ $emp->is_flexible_location ? 'Fleksibel (Lapangan)' : 'Geofence Ketat' }}</span>
-                                            </button>
-                                        </form>
-                                    @else
-                                        <span class="text-xs font-medium text-ink-muted">
-                                            {{ $emp->is_flexible_location ? 'Fleksibel (Lapangan)' : 'Geofence Ketat' }}
-                                        </span>
-                                    @endif
-                                </td>
-                                <td class="px-5 py-4">
-                                    <span @class([
-                                        'inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold',
-                                        'bg-success-soft text-success' => $emp->is_active,
-                                        'bg-danger-soft text-danger' => ! $emp->is_active,
+                        @php
+                        $canManageTarget = auth()->user()->can('update', $emp);
+                        $canDeleteTarget = auth()->user()->can('delete', $emp);
+                        $editPayload = [
+                        'employee_code' => $emp->employee_code,
+                        'name' => $emp->name,
+                        'email' => $emp->email,
+                        'role' => $emp->role->value,
+                        'division' => $emp->division,
+                        'default_office_id' => $emp->default_office_id,
+                        'is_flexible_location' => $emp->is_flexible_location,
+                        'is_active' => $emp->is_active,
+                        ];
+                        $deletePrompt = "Yakin ingin menghapus akun {$emp->name}?";
+                        @endphp
+                        <tr class="hover:bg-surface-subtle transition">
+                            <td class="px-5 py-4">
+                                <p class="font-bold text-primary-dark">{{ $emp->name }}</p>
+                                <p class="text-xs text-ink-muted">{{ $emp->employee_code }} &middot; {{ $emp->email }}</p>
+                            </td>
+                            <td class="px-5 py-4">
+                                <span class="inline-flex rounded-md bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary-dark">
+                                    {{ $emp->role->label() }}
+                                </span>
+                                <p class="text-xs text-ink-muted mt-1">{{ $emp->division }}</p>
+                            </td>
+                            <td class="px-5 py-4 text-xs font-medium text-ink-muted">
+                                {{ $emp->defaultOffice?->name ?? '-' }}
+                            </td>
+                            <td class="px-5 py-4">
+                                @if ($canManageTarget)
+                                <form method="POST" action="{{ route('admin.employees.toggle-flexible', $emp) }}">
+                                    @csrf
+                                    @method('PATCH')
+                                    <button
+                                        type="submit"
+                                        @class([ 'inline-flex items-center gap-1.5 min-h-[44px] rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer' , 'bg-accent-soft text-accent-strong hover:bg-accent hover:text-primary-dark'=> $emp->is_flexible_location,
+                                        'bg-surface-muted text-ink-muted hover:bg-primary-soft hover:text-primary-dark' => ! $emp->is_flexible_location,
+                                        ])
+                                        title="Ubah mode lokasi fleksibel untuk tim lapangan"
+                                        >
+                                        <span @class(['h-2 w-2 rounded-full', 'bg-accent-strong'=> $emp->is_flexible_location, 'bg-ink-muted' => ! $emp->is_flexible_location]) aria-hidden="true"></span>
+                                        <span>{{ $emp->is_flexible_location ? 'Fleksibel (Lapangan)' : 'Geofence Ketat' }}</span>
+                                    </button>
+                                </form>
+                                @else
+                                <span class="text-xs font-medium text-ink-muted">
+                                    {{ $emp->is_flexible_location ? 'Fleksibel (Lapangan)' : 'Geofence Ketat' }}
+                                </span>
+                                @endif
+                            </td>
+                            <td class="px-5 py-4">
+                                <span @class([ 'inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold' , 'bg-success-soft text-success'=> $emp->is_active,
+                                    'bg-danger-soft text-danger' => ! $emp->is_active,
                                     ])>
-                                        {{ $emp->is_active ? 'Aktif' : 'Nonaktif' }}
-                                    </span>
-                                </td>
-                                <td class="px-5 py-4 text-right whitespace-nowrap">
-                                    <div class="inline-flex items-center gap-2">
-                                        @if ($canManageTarget)
-                                            <button
-                                                type="button"
-                                                @click="openEdit(@js($editPayload), '{{ route('admin.employees.update', $emp) }}')"
-                                                class="min-h-[44px] rounded-xl bg-primary-soft hover:bg-primary hover:text-white px-3.5 py-2 text-xs font-bold text-primary-dark transition cursor-pointer"
-                                            >
-                                                Edit
-                                            </button>
-                                        @endif
-                                        @if ($canDeleteTarget)
-                                            <form
-                                                method="POST"
-                                                action="{{ route('admin.employees.destroy', $emp) }}"
-                                                class="inline"
-                                                x-on:submit="if (!window.confirm(@js($deletePrompt))) $event.preventDefault()"
-                                            >
-                                                @csrf
-                                                @method('DELETE')
-                                                <button type="submit" class="min-h-[44px] rounded-xl bg-danger-soft hover:bg-danger hover:text-white px-3.5 py-2 text-xs font-bold text-danger transition cursor-pointer">
-                                                    Hapus
-                                                </button>
-                                            </form>
-                                        @endif
-                                        @if (! $canManageTarget && ! $canDeleteTarget)
-                                            <span class="text-xs font-medium text-ink-muted">Dikelola Admin</span>
-                                        @endif
-                                    </div>
-                                </td>
-                            </tr>
+                                    {{ $emp->is_active ? 'Aktif' : 'Nonaktif' }}
+                                </span>
+                            </td>
+                            <td class="px-5 py-4 text-right whitespace-nowrap">
+                                <div class="inline-flex items-center gap-2">
+                                    @if ($canManageTarget)
+                                    <button
+                                        type="button"
+                                        @click="openEdit(@js($editPayload), '{{ route('admin.employees.update', $emp) }}')"
+                                        class="min-h-[44px] rounded-xl bg-primary-soft hover:bg-primary hover:text-white px-3.5 py-2 text-xs font-bold text-primary-dark transition cursor-pointer">
+                                        Edit
+                                    </button>
+                                    @endif
+                                    @if ($canDeleteTarget)
+                                    <form
+                                        method="POST"
+                                        action="{{ route('admin.employees.destroy', $emp) }}"
+                                        class="inline"
+                                        x-on:submit="if (!window.confirm(@js($deletePrompt))) $event.preventDefault()">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="min-h-[44px] rounded-xl bg-danger-soft hover:bg-danger hover:text-white px-3.5 py-2 text-xs font-bold text-danger transition cursor-pointer">
+                                            Hapus
+                                        </button>
+                                    </form>
+                                    @endif
+                                    @if (! $canManageTarget && ! $canDeleteTarget)
+                                    <span class="text-xs font-medium text-ink-muted">Dikelola Admin</span>
+                                    @endif
+                                </div>
+                            </td>
+                        </tr>
                         @empty
-                            <tr>
-                                <td colspan="6" class="px-5 py-10 text-center text-sm text-ink-muted">
-                                    Tidak ada karyawan yang cocok dengan filter ini. Hapus kata pencarian atau tambahkan karyawan baru.
-                                </td>
-                            </tr>
+                        <tr>
+                            <td colspan="6" class="px-5 py-10 text-center text-sm text-ink-muted">
+                                Tidak ada karyawan yang cocok dengan filter ini. Hapus kata pencarian atau tambahkan karyawan baru.
+                            </td>
+                        </tr>
                         @endforelse
                     </tbody>
                 </table>
             </div>
 
             @if ($users->hasPages())
-                <div class="p-4 border-t border-border">
-                    {{ $users->links() }}
-                </div>
+            <div class="p-4 border-t border-border">
+                {{ $users->links() }}
+            </div>
             @endif
         </div>
 
         {{-- Create Modal --}}
-        <div x-show="createModal" x-cloak role="dialog" aria-modal="true" aria-labelledby="create-emp-title" class="fixed inset-0 z-50 flex items-center justify-center bg-primary-dark/50 backdrop-blur-xs p-4" @click.self="createModal = false">
+        <div x-show="createModal" x-cloak role="dialog" aria-modal="true" aria-labelledby="create-emp-title" class="fixed inset-0 z-50 flex items-center justify-center bg-primary-dark/55 p-4" @click.self="createModal = false">
             <div class="w-full max-w-lg rounded-2xl bg-surface p-6 shadow-float border border-border max-h-[90vh] overflow-y-auto">
                 <h3 id="create-emp-title" class="text-base font-bold text-primary-dark">Tambah Karyawan Baru</h3>
                 <form method="POST" action="{{ route('admin.employees.store') }}" class="mt-4 space-y-3.5 text-xs">
@@ -228,7 +216,7 @@
                             <label for="create-role" class="block font-bold text-primary-dark mb-1">Role</label>
                             <select id="create-role" name="role" required class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2.5 text-sm">
                                 @foreach ($assignableRoles as $r)
-                                    <option value="{{ $r->value }}" @selected($r->value === 'employee')>{{ $r->label() }}</option>
+                                <option value="{{ $r->value }}" @selected($r->value === 'employee')>{{ $r->label() }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -257,7 +245,7 @@
                             <select id="create-office" name="default_office_id" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2.5 text-sm">
                                 <option value="">Pilih kantor</option>
                                 @foreach ($offices as $office)
-                                    <option value="{{ $office->id }}">{{ $office->name }}</option>
+                                <option value="{{ $office->id }}">{{ $office->name }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -281,7 +269,7 @@
         </div>
 
         {{-- Edit Modal --}}
-        <div x-show="editModal" x-cloak role="dialog" aria-modal="true" aria-labelledby="edit-emp-title" class="fixed inset-0 z-50 flex items-center justify-center bg-primary-dark/50 backdrop-blur-xs p-4" @click.self="editModal = false">
+        <div x-show="editModal" x-cloak role="dialog" aria-modal="true" aria-labelledby="edit-emp-title" class="fixed inset-0 z-50 flex items-center justify-center bg-primary-dark/55 p-4" @click.self="editModal = false">
             <div class="w-full max-w-lg rounded-2xl bg-surface p-6 shadow-float border border-border max-h-[90vh] overflow-y-auto">
                 <h3 id="edit-emp-title" class="text-base font-bold text-primary-dark">Edit Data Karyawan</h3>
                 <form method="POST" :action="editAction" class="mt-4 space-y-3.5 text-xs">
@@ -296,7 +284,7 @@
                             <label for="edit-role" class="block font-bold text-primary-dark mb-1">Role</label>
                             <select id="edit-role" name="role" x-model="editForm.role" required class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2.5 text-sm">
                                 @foreach ($assignableRoles as $r)
-                                    <option value="{{ $r->value }}">{{ $r->label() }}</option>
+                                <option value="{{ $r->value }}">{{ $r->label() }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -325,7 +313,7 @@
                             <select id="edit-office" name="default_office_id" x-model="editForm.default_office_id" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2.5 text-sm">
                                 <option value="">Pilih kantor</option>
                                 @foreach ($offices as $office)
-                                    <option value="{{ $office->id }}">{{ $office->name }}</option>
+                                <option value="{{ $office->id }}">{{ $office->name }}</option>
                                 @endforeach
                             </select>
                         </div>

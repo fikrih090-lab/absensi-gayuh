@@ -19,6 +19,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'penalty_date',
     'late_minutes',
     'amount',
+    'leave_deduction_days',
+    'is_leave_deducted',
     'notes',
     'is_waived',
     'waived_by',
@@ -40,6 +42,8 @@ class AttendancePenalty extends Model
             'penalty_date' => DateOnlyCast::class,
             'late_minutes' => 'integer',
             'amount' => 'decimal:2',
+            'leave_deduction_days' => 'integer',
+            'is_leave_deducted' => 'boolean',
             'is_waived' => 'boolean',
             'waived_at' => 'datetime',
         ];
@@ -80,6 +84,29 @@ class AttendancePenalty extends Model
     public function formattedAmount(): string
     {
         return 'Rp '.number_format((float) $this->amount, 0, ',', '.');
+    }
+
+    public function deductsLeave(): bool
+    {
+        return (int) $this->leave_deduction_days > 0;
+    }
+
+    public function formattedLeaveDeduction(): ?string
+    {
+        if (! $this->deductsLeave()) {
+            return null;
+        }
+
+        return "Potong {$this->leave_deduction_days} hari cuti";
+    }
+
+    /**
+     * @param  Builder<AttendancePenalty>  $query
+     * @return Builder<AttendancePenalty>
+     */
+    public function scopeWithLeaveDeduction(Builder $query): Builder
+    {
+        return $query->where('leave_deduction_days', '>', 0);
     }
 
     /**

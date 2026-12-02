@@ -3,6 +3,9 @@
 @php
     $user = auth()->user();
     $isManagement = $user?->isManagement() ?? false;
+    $isHrd = $user?->isHrd() ?? false;
+    $isIntern = $user?->isIntern() ?? false;
+    $canRequestCuti = $user?->canRequestAnnualLeave() ?? false;
     $serverTimestampMs = now()->timestamp * 1000;
     $pendingCount = (int) ($pendingLeavesBadge ?? 0);
     $flaggedCount = (int) ($flaggedBadge ?? 0);
@@ -14,9 +17,16 @@
         ->map(fn (string $part): string => strtoupper(mb_substr($part, 0, 1)))
         ->implode('');
 
-    $navItems = $isManagement
-        ? [
+    if ($isManagement) {
+        $navItems = [
             ['label' => 'Dashboard', 'route' => 'admin.dashboard', 'active' => 'admin.dashboard', 'icon' => 'dashboard'],
+        ];
+
+        if ($isHrd) {
+            $navItems[] = ['label' => 'Absensi Saya', 'route' => 'admin.attendance.self', 'active' => 'admin.attendance.*', 'icon' => 'camera'];
+        }
+
+        $navItems = array_merge($navItems, [
             ['label' => 'Karyawan', 'route' => 'admin.employees.index', 'active' => 'admin.employees.*', 'icon' => 'users'],
             ['label' => 'Lokasi Kantor', 'route' => 'admin.offices.index', 'active' => 'admin.offices.*', 'icon' => 'map-pin'],
             ['label' => 'Master Shift', 'route' => 'admin.shifts.index', 'active' => 'admin.shifts.*', 'icon' => 'clock'],
@@ -24,14 +34,16 @@
             ['label' => 'Manajemen Cuti', 'route' => 'admin.leaves.index', 'active' => 'admin.leaves.*', 'icon' => 'check-circle', 'badge' => $pendingCount],
             ['label' => 'Denda & Pelanggaran', 'route' => 'admin.penalties.index', 'active' => 'admin.penalties.*', 'icon' => 'banknote', 'badge' => $activePenaltiesCount],
             ['label' => 'Rekap Laporan', 'route' => 'admin.reports.index', 'active' => 'admin.reports.*', 'icon' => 'file-text'],
-        ]
-        : [
+        ]);
+    } else {
+        $navItems = [
             ['label' => 'Beranda', 'route' => 'employee.dashboard', 'active' => 'employee.dashboard', 'icon' => 'dashboard'],
             ['label' => 'Absensi', 'route' => 'employee.attendance.index', 'active' => 'employee.attendance.index', 'icon' => 'camera'],
             ['label' => 'Riwayat', 'route' => 'employee.attendance.history', 'active' => 'employee.attendance.history', 'icon' => 'history'],
-            ['label' => 'Cuti & Izin', 'route' => 'employee.leaves.index', 'active' => 'employee.leaves.*', 'icon' => 'calendar-plus'],
+            ['label' => $canRequestCuti ? 'Cuti & Izin' : 'Izin & Sakit', 'route' => 'employee.leaves.index', 'active' => 'employee.leaves.*', 'icon' => 'calendar-plus'],
             ['label' => 'Riwayat Denda', 'route' => 'employee.penalties.index', 'active' => 'employee.penalties.*', 'icon' => 'banknote'],
         ];
+    }
 @endphp
 
 <!DOCTYPE html>
@@ -41,12 +53,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $title }} | {{ config('app.name') }}</title>
+    <x-pwa-head />
     @fonts
     @stack('head-scripts')
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body
-    class="min-h-screen bg-canvas text-ink antialiased selection:bg-accent/40 selection:text-primary-dark"
+    class="min-h-dvh bg-canvas text-ink antialiased selection:bg-accent/40 selection:text-primary-dark"
     x-data="{ mobileDrawerOpen: false, profileMenuOpen: false }"
     @keydown.escape.window="mobileDrawerOpen = false; profileMenuOpen = false"
 >
@@ -57,13 +70,15 @@
         Lompat ke konten utama
     </a>
 
-    <div class="min-h-screen flex">
+    <div class="min-h-dvh flex">
         <aside class="hidden lg:flex lg:flex-col lg:w-[248px] lg:fixed lg:inset-y-0 lg:left-0 bg-surface border-r border-border z-30">
             <div class="h-[76px] px-6 flex items-center gap-3">
                 <a href="{{ route('home') }}" class="flex items-center gap-2.5 min-h-[44px]">
                     <img
-                        src="{{ asset('images/logo-gayuh.png') }}"
+                        src="{{ asset('images/logo-gayuh.webp') }}"
                         alt="Logo GayuhNet"
+                        width="46"
+                        height="40"
                         class="h-10 w-auto shrink-0 object-contain"
                     >
                     <div>
@@ -71,7 +86,7 @@
                             ABSENSI<span class="text-accent-strong">.</span>
                         </span>
                         <span class="block text-[11px] font-semibold text-ink-muted mt-0.5">
-                            {{ $isManagement ? 'HRD & Admin' : 'Portal Karyawan' }}
+                            {{ $isManagement ? 'HRD & Admin' : ($isIntern ? 'Portal Magang/PKL' : 'Portal Karyawan') }}
                         </span>
                     </div>
                 </a>
@@ -141,8 +156,10 @@
                 <div class="flex items-center gap-3 min-w-0">
                     <a href="{{ route('home') }}" class="lg:hidden flex h-11 w-auto shrink-0 items-center justify-center" aria-label="Beranda Absensi">
                         <img
-                            src="{{ asset('images/logo-gayuh.png') }}"
+                            src="{{ asset('images/logo-gayuh.webp') }}"
                             alt="Logo GayuhNet"
+                            width="46"
+                            height="40"
                             class="h-10 w-auto object-contain"
                         >
                     </a>
@@ -186,6 +203,21 @@
                         <span x-text="formattedTime">{{ now()->format('H:i:s') }}</span>
                         <span class="hidden sm:inline text-[11px] font-semibold text-ink-muted">WIB</span>
                     </div>
+
+                    @if ($isHrd)
+                        <a
+                            href="{{ route('admin.attendance.self') }}"
+                            @class([
+                                'inline-flex items-center gap-1.5 min-h-[44px] rounded-xl px-3 py-2 text-xs font-bold transition',
+                                'bg-primary text-white' => request()->routeIs('admin.attendance.*'),
+                                'bg-accent hover:bg-accent-hover text-primary-dark' => ! request()->routeIs('admin.attendance.*'),
+                            ])
+                            aria-label="Absensi Foto Selfie HRD"
+                        >
+                            <x-nav-icon name="camera" class="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span class="hidden sm:inline">Absensi Saya</span>
+                        </a>
+                    @endif
 
                     @if ($isManagement)
                         <a
@@ -235,6 +267,22 @@
                                     {{ $user?->employee_code }} &middot; {{ $user?->role?->label() }}
                                 </span>
                             </div>
+
+                            <button
+                                type="button"
+                                role="menuitem"
+                                x-show="$store.pwa && $store.pwa.canInstall"
+                                x-cloak
+                                @click="profileMenuOpen = false; $dispatch('open-pwa-install')"
+                                class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 min-h-[44px] text-xs font-bold text-primary-dark hover:bg-primary-soft transition cursor-pointer"
+                            >
+                                <svg class="h-4 w-4 text-accent-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M12 3v12" />
+                                    <path d="m7 10 5 5 5-5" />
+                                    <path d="M5 21h14" />
+                                </svg>
+                                <span>Pasang Aplikasi (PWA)</span>
+                            </button>
 
                             <form method="POST" action="{{ route('logout') }}">
                                 @csrf
@@ -360,7 +408,7 @@
             role="dialog"
             aria-modal="true"
             aria-labelledby="mobile-master-title"
-            class="lg:hidden fixed inset-0 z-50 flex items-end bg-primary-dark/45 backdrop-blur-xs"
+            class="lg:hidden fixed inset-0 z-50 flex items-end bg-primary-dark/50"
             @click.self="mobileDrawerOpen = false"
         >
             <div class="w-full rounded-t-3xl bg-surface p-5 pb-8 shadow-float border-t border-border">
@@ -380,6 +428,16 @@
                 </div>
 
                 <div class="space-y-2">
+                    @if ($isHrd)
+                        <a href="{{ route('admin.attendance.self') }}" class="flex items-center gap-3 rounded-xl bg-accent px-4 py-3 min-h-[48px] text-sm font-bold text-primary-dark">
+                            <x-nav-icon name="camera" class="h-5 w-5 text-primary-dark" aria-hidden="true" />
+                            <span>Absensi Saya (Foto Selfie)</span>
+                        </a>
+                        <a href="{{ route('admin.attendance.history') }}" class="flex items-center gap-3 rounded-xl bg-primary-soft px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
+                            <x-nav-icon name="history" class="h-5 w-5 text-primary-dark" aria-hidden="true" />
+                            <span>Riwayat Absensi Saya</span>
+                        </a>
+                    @endif
                     <a href="{{ route('admin.employees.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
                         <x-nav-icon name="users" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
                         <span>Master Karyawan</span>
@@ -406,5 +464,7 @@
             </div>
         </div>
     @endif
+
+    <x-pwa-install-banner />
 </body>
 </html>

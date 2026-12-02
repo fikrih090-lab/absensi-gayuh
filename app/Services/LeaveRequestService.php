@@ -40,6 +40,12 @@ class LeaveRequestService
         $totalDays = (int) $startCarbon->diffInDays($endCarbon) + 1;
 
         if ($data['type'] === LeaveType::Cuti->value) {
+            if (! $user->canRequestAnnualLeave()) {
+                throw ValidationException::withMessages([
+                    'type' => 'Role Karyawan Magang/PKL tidak memiliki hak pengajuan Cuti.',
+                ]);
+            }
+
             $balance = $this->leaveBalanceService->getOrCreateForUser($user, (int) $startCarbon->year);
 
             if ($totalDays > $balance->remaining_days) {

@@ -115,9 +115,29 @@ class User extends Authenticatable
         return $this->role === UserRole::Employee;
     }
 
+    public function isIntern(): bool
+    {
+        return $this->role === UserRole::Intern;
+    }
+
+    public function isStaffPortal(): bool
+    {
+        return in_array($this->role, [UserRole::Employee, UserRole::Intern], true);
+    }
+
     public function isManagement(): bool
     {
         return $this->role?->isManagement() ?? false;
+    }
+
+    public function canPerformAttendance(): bool
+    {
+        return $this->role?->canPerformAttendance() ?? false;
+    }
+
+    public function canRequestAnnualLeave(): bool
+    {
+        return $this->role?->canRequestAnnualLeave() ?? false;
     }
 
     /**
@@ -134,6 +154,24 @@ class User extends Authenticatable
      * @return Builder<User>
      */
     public function scopeEmployees(Builder $query): Builder
+    {
+        return $query->whereIn('role', [UserRole::Employee, UserRole::Intern]);
+    }
+
+    /**
+     * @param  Builder<User>  $query
+     * @return Builder<User>
+     */
+    public function scopeAttendanceTracked(Builder $query): Builder
+    {
+        return $query->whereIn('role', [UserRole::Employee, UserRole::Intern, UserRole::Hrd]);
+    }
+
+    /**
+     * @param  Builder<User>  $query
+     * @return Builder<User>
+     */
+    public function scopeLeaveQuotaEligible(Builder $query): Builder
     {
         return $query->where('role', UserRole::Employee);
     }

@@ -4,10 +4,9 @@
     role="dialog"
     aria-modal="true"
     aria-labelledby="inspect-modal-title"
-    class="fixed inset-0 z-50 flex items-center justify-center bg-primary-dark/55 backdrop-blur-xs p-4"
+    class="fixed inset-0 z-50 flex items-center justify-center bg-primary-dark/60 p-4"
     @click.self="inspectModal = false"
-    @keydown.escape.window="inspectModal = false"
->
+    @keydown.escape.window="inspectModal = false">
     <div class="w-full max-w-2xl rounded-2xl bg-surface p-6 shadow-float border border-border max-h-[90vh] overflow-y-auto space-y-5">
         <div class="flex items-start justify-between gap-3">
             <div>
@@ -18,8 +17,7 @@
                 type="button"
                 @click="inspectModal = false"
                 aria-label="Tutup jendela inspeksi"
-                class="flex h-11 w-11 items-center justify-center rounded-xl text-ink-muted hover:bg-surface-muted cursor-pointer"
-            >
+                class="flex h-11 w-11 items-center justify-center rounded-xl text-ink-muted hover:bg-surface-muted cursor-pointer">
                 <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                     <path d="M18 6 6 18M6 6l12 12" />
                 </svg>
@@ -54,8 +52,7 @@
                     <div
                         class="aspect-[4/3] rounded-lg bg-border/60 flex items-center justify-center text-xs font-semibold"
                         :class="inspected?.isMissingClockOut ? 'text-danger' : 'text-ink-muted'"
-                        x-text="inspected?.isMissingClockOut ? 'Tidak Absen Pulang' : 'Belum absen pulang'"
-                    ></div>
+                        x-text="inspected?.isMissingClockOut ? 'Tidak Absen Pulang' : 'Belum absen pulang'"></div>
                 </template>
             </div>
         </div>
@@ -72,8 +69,7 @@
                     :href="'https://www.google.com/maps?q=' + inspected?.latIn + ',' + inspected?.lngIn"
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="font-bold text-accent-strong underline underline-offset-2"
-                >
+                    class="font-bold text-accent-strong underline underline-offset-2">
                     Buka Google Maps
                 </a>
             </div>

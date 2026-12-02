@@ -22,7 +22,13 @@ class LeaveRequestController extends Controller
     {
         $user = $request->user();
         $currentYear = (int) now()->year;
-        $leaveBalance = $this->leaveBalanceService->getOrCreateForUser($user, $currentYear);
+        $canRequestCuti = $user->canRequestAnnualLeave();
+        $leaveBalance = $canRequestCuti
+            ? $this->leaveBalanceService->getOrCreateForUser($user, $currentYear)
+            : null;
+        $leaveTypes = $canRequestCuti
+            ? LeaveType::cases()
+            : [LeaveType::Sakit, LeaveType::Izin];
 
         $leaveRequests = $user
             ->leaveRequests()
@@ -31,7 +37,8 @@ class LeaveRequestController extends Controller
             ->paginate(10);
 
         return view('employee.leaves.index', [
-            'leaveTypes' => LeaveType::cases(),
+            'canRequestCuti' => $canRequestCuti,
+            'leaveTypes' => $leaveTypes,
             'leaveBalance' => $leaveBalance,
             'currentYear' => $currentYear,
             'leaveRequests' => $leaveRequests,

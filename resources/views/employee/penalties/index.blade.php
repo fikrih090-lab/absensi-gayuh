@@ -33,9 +33,14 @@
                     <p class="mt-3 text-3xl font-bold tracking-tight tabular-nums text-accent">
                         {{ $summary['formatted_active_total'] }}
                     </p>
+                    @if (($summary['active_leave_deduction_days'] ?? 0) > 0)
+                        <span class="mt-2 inline-flex rounded-lg bg-white/15 px-2.5 py-1 text-xs font-bold text-white tabular-nums">
+                            Potong Cuti Aktif: {{ $summary['active_leave_deduction_days'] }} hari
+                        </span>
+                    @endif
                 </div>
                 <p class="mt-2 text-xs text-white/85">
-                    Hanya menghitung denda berstatus aktif. Denda yang dibebaskan HRD tidak mengurangi payroll.
+                    Hanya menghitung denda berstatus aktif. Denda yang dibebaskan HRD tidak mengurangi payroll dan mengembalikan potongan cuti.
                 </p>
             </div>
 
@@ -72,7 +77,7 @@
                                 <th class="px-5 py-3.5 font-bold">Tanggal</th>
                                 <th class="px-4 py-3.5 font-bold">Jenis Pelanggaran</th>
                                 <th class="px-4 py-3.5 font-bold">Keterangan / Menit Telat</th>
-                                <th class="px-4 py-3.5 font-bold text-right">Nominal</th>
+                                <th class="px-4 py-3.5 font-bold text-right">Sanksi</th>
                                 <th class="px-5 py-3.5 font-bold">Status</th>
                             </tr>
                         </thead>
@@ -104,8 +109,21 @@
                                         @endif
                                         <p>{{ $penalty->notes ?? '-' }}</p>
                                     </td>
-                                    <td class="px-4 py-4 text-right font-bold {{ $penalty->is_waived ? 'line-through text-ink-muted' : 'text-danger' }}">
-                                        {{ $penalty->formattedAmount() }}
+                                    <td class="px-4 py-4 text-right whitespace-nowrap">
+                                        @if ((float) $penalty->amount > 0 || ! $penalty->deductsLeave())
+                                            <div class="font-bold {{ $penalty->is_waived ? 'line-through text-ink-muted' : 'text-danger' }}">
+                                                {{ $penalty->formattedAmount() }}
+                                            </div>
+                                        @endif
+                                        @if ($penalty->deductsLeave())
+                                            <span @class([
+                                                'mt-1 inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold',
+                                                'bg-surface-muted text-ink-muted line-through' => $penalty->is_waived,
+                                                'bg-accent-soft text-accent-strong border border-accent/60' => ! $penalty->is_waived,
+                                            ])>
+                                                {{ $penalty->formattedLeaveDeduction() }}
+                                            </span>
+                                        @endif
                                     </td>
                                     <td class="px-5 py-4">
                                         @if ($penalty->is_waived)
@@ -114,6 +132,9 @@
                                             </span>
                                             @if ($penalty->waived_reason)
                                                 <p class="text-[11px] text-ink-muted mt-1">{{ $penalty->waived_reason }}</p>
+                                            @endif
+                                            @if ($penalty->deductsLeave())
+                                                <p class="text-[11px] font-semibold text-success mt-0.5">Kuota cuti ({{ $penalty->leave_deduction_days }} hari) dikembalikan</p>
                                             @endif
                                         @else
                                             <span class="inline-flex rounded-full bg-danger-soft px-2.5 py-0.5 text-[11px] font-bold text-danger">
@@ -157,9 +178,22 @@
                                         <span class="font-bold text-warning">Telat {{ $penalty->late_minutes }} menit</span>
                                     @endif
                                 </div>
-                                <span class="text-sm font-bold tabular-nums {{ $penalty->is_waived ? 'line-through text-ink-muted' : 'text-danger' }}">
-                                    {{ $penalty->formattedAmount() }}
-                                </span>
+                                <div class="text-right">
+                                    @if ((float) $penalty->amount > 0 || ! $penalty->deductsLeave())
+                                        <span class="block text-sm font-bold tabular-nums {{ $penalty->is_waived ? 'line-through text-ink-muted' : 'text-danger' }}">
+                                            {{ $penalty->formattedAmount() }}
+                                        </span>
+                                    @endif
+                                    @if ($penalty->deductsLeave())
+                                        <span @class([
+                                            'mt-0.5 inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold',
+                                            'bg-surface-muted text-ink-muted line-through' => $penalty->is_waived,
+                                            'bg-accent-soft text-accent-strong' => ! $penalty->is_waived,
+                                        ])>
+                                            {{ $penalty->formattedLeaveDeduction() }}
+                                        </span>
+                                    @endif
+                                </div>
                             </div>
 
                             <p class="text-xs text-ink-muted">{{ $penalty->notes }}</p>

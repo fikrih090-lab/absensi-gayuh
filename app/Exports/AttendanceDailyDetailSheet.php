@@ -65,6 +65,7 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
             'Status',
             'Status Pulang',
             'Total Denda (Rp)',
+            'Potong Cuti (Hari)',
             'Flag Anomali',
             'Alasan Flag',
         ];
@@ -87,6 +88,7 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
         };
 
         $penaltyAmount = (int) round((float) $row->penalties->sum('amount'));
+        $leaveDeductionDays = (int) $row->penalties->sum('leave_deduction_days');
 
         return [
             $row->work_date->format('Y-m-d'),
@@ -103,6 +105,7 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
             $row->status->label(),
             $clockOutStatus,
             $penaltyAmount,
+            $leaveDeductionDays,
             $row->is_flagged ? 'YA' : 'TIDAK',
             $row->flag_reason ?? '-',
         ];

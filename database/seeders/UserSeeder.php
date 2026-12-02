@@ -79,6 +79,16 @@ class UserSeeder extends Seeder
                 'is_flexible_location' => true,
                 'is_active' => true,
             ],
+            [
+                'employee_code' => 'PKL-001',
+                'name' => 'Nadia Putri',
+                'email' => 'magang@absensi.test',
+                'role' => UserRole::Intern,
+                'division' => 'Engineering (Magang)',
+                'default_office_id' => $hq?->id,
+                'is_flexible_location' => false,
+                'is_active' => true,
+            ],
         ];
 
         foreach ($users as $userData) {

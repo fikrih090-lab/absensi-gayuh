@@ -66,7 +66,8 @@ class LeaveApprovalController extends Controller
             ->with('user:id,employee_code,name,division,is_active')
             ->forYear($balanceYear)
             ->orderBy('user_id')
-            ->get();
+            ->paginate(20, ['*'], 'balances_page')
+            ->withQueryString();
 
         return view('admin.leaves.index', [
             'leaveRequests' => $query->paginate(12)->withQueryString(),

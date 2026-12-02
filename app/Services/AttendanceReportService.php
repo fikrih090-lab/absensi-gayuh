@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 class AttendanceReportService
 {
     /**
-     * Build a deterministic query for daily attendance rows (used by web pagination and streaming Excel export).
+     * Build a deterministic query for daily attendance rows used by pagination and streaming Excel export.
      *
      * @return Builder<Attendance>
      */
@@ -32,7 +32,9 @@ class AttendanceReportService
                 'user:id,employee_code,name,division',
                 'office:id,name',
                 'shift:id,name',
-                'penalties' => fn ($q) => $q->where('is_waived', false)->select(['id', 'attendance_id', 'amount', 'penalty_type']),
+                'penalties' => fn ($q) => $q
+                    ->where('is_waived', false)
+                    ->select(['id', 'attendance_id', 'amount', 'leave_deduction_days', 'penalty_type']),
             ])
             ->betweenDates($startDate, $endDate)
             ->orderBy('work_date')
@@ -58,7 +60,7 @@ class AttendanceReportService
      *     end_date: CarbonImmutable,
      *     summary_rows: Collection<int, array<string, mixed>>,
      *     detail_rows: Collection<int, Attendance>,
-     *     totals: array<string, int|string>
+     *     totals: array<string, int|float|string>
      * }
      */
     public function generate(
@@ -72,26 +74,14 @@ class AttendanceReportService
         $startStr = $startDate->toDateString();
         $endStr = $endDate->toDateString();
 
-        $usersQuery = User::query()
-            ->employees()
-            ->orderBy('division')
-            ->orderBy('employee_code');
-
-        if ($division !== null && $division !== '') {
-            $usersQuery->where('division', $division);
-        }
-
-        if ($userId !== null) {
-            $usersQuery->where('id', $userId);
-        }
-
-        $users = $usersQuery->get(['id', 'employee_code', 'name', 'division']);
+        $users = $this->fetchTrackedUsers($division, $userId);
         $userIds = $users->pluck('id');
 
-        $attendanceMetrics = Attendance::query()
+        $attendancesByUser = Attendance::query()
             ->whereIn('user_id', $userIds)
             ->betweenDates($startStr, $endStr)
-            ->get(['user_id', 'status', 'clock_in_at', 'clock_out_at', 'is_missing_clock_out', 'late_minutes', 'is_flagged']);
+            ->get(['user_id', 'status', 'clock_in_at', 'clock_out_at', 'is_missing_clock_out', 'late_minutes', 'is_flagged'])
+            ->groupBy('user_id');
 
         $approvedLeaves = LeaveRequest::query()
             ->approved()
@@ -105,51 +95,23 @@ class AttendanceReportService
             ->active()
             ->whereIn('user_id', $userIds)
             ->whereBetween('penalty_date', [$startStr, $endStr])
-            ->select('user_id', DB::raw('SUM(amount) as total_penalty'))
+            ->select(
+                'user_id',
+                DB::raw('SUM(amount) as total_penalty'),
+                DB::raw('SUM(leave_deduction_days) as total_leave_deduction_days')
+            )
             ->groupBy('user_id')
-            ->pluck('total_penalty', 'user_id');
+            ->get()
+            ->keyBy('user_id');
 
-        $attendancesByUser = $attendanceMetrics->groupBy('user_id');
-
-        $summaryRows = $users->map(function (User $user) use ($attendancesByUser, $approvedLeaves, $penaltiesByUser, $startDate, $endDate): array {
-            /** @var Collection<int, Attendance> $userAttendances */
-            $userAttendances = $attendancesByUser->get($user->id, collect());
-            /** @var Collection<int, LeaveRequest> $userLeaves */
-            $userLeaves = $approvedLeaves->get($user->id, collect());
-
-            $leaveDays = $this->countLeaveDaysInWindow($userLeaves, $startDate, $endDate);
-
-            $presentCount = $userAttendances->where('status', AttendanceStatus::Present)->count();
-            $lateCount = $userAttendances->where('status', AttendanceStatus::Late)->count();
-            $fieldDutyCount = $userAttendances->where('status', AttendanceStatus::FieldDuty)->count();
-            $absentRecords = $userAttendances->where('status', AttendanceStatus::Absent)->count();
-            $alphaCount = max(0, $absentRecords - array_sum($leaveDays));
-
-            $totalWorkMinutes = (int) $userAttendances->sum(fn (Attendance $att): int => $att->workDurationMinutes() ?? 0);
-            $totalPenaltyAmount = (float) ($penaltiesByUser->get($user->id, 0));
-
-            return [
-                'user_id' => $user->id,
-                'employee_code' => $user->employee_code,
-                'name' => $user->name,
-                'division' => $user->division,
-                'total_attended' => $presentCount + $lateCount + $fieldDutyCount,
-                'present' => $presentCount,
-                'late' => $lateCount,
-                'field_duty' => $fieldDutyCount,
-                'total_late_minutes' => (int) $userAttendances->sum('late_minutes'),
-                'sakit' => $leaveDays[LeaveType::Sakit->value],
-                'izin' => $leaveDays[LeaveType::Izin->value],
-                'cuti' => $leaveDays[LeaveType::Cuti->value],
-                'absent' => $alphaCount,
-                'total_work_minutes' => $totalWorkMinutes,
-                'formatted_work_hours' => sprintf('%dj %dm', intdiv($totalWorkMinutes, 60), $totalWorkMinutes % 60),
-                'missing_clock_out' => $userAttendances->where('is_missing_clock_out', true)->count(),
-                'total_penalty_amount' => $totalPenaltyAmount,
-                'formatted_penalty' => 'Rp '.number_format($totalPenaltyAmount, 0, ',', '.'),
-                'flagged' => $userAttendances->where('is_flagged', true)->count(),
-            ];
-        });
+        $summaryRows = $users->map(fn (User $user): array => $this->buildUserSummaryRow(
+            user: $user,
+            userAttendances: $attendancesByUser->get($user->id, collect()),
+            userLeaves: $approvedLeaves->get($user->id, collect()),
+            penaltyMetric: $penaltiesByUser->get($user->id),
+            startDate: $startDate,
+            endDate: $endDate,
+        ));
 
         if ($onlyMissingClockOut) {
             $summaryRows = $summaryRows->filter(fn (array $row): bool => $row['missing_clock_out'] > 0);
@@ -157,8 +119,6 @@ class AttendanceReportService
 
         $summaryRows = $summaryRows->values();
 
-        $grandWorkMinutes = (int) $summaryRows->sum('total_work_minutes');
-        $grandPenaltyAmount = (float) $summaryRows->sum('total_penalty_amount');
         $detailRows = $includeDetails
             ? $this->detailQuery($startDate, $endDate, $division, $userId, $onlyMissingClockOut)->get()
             : collect();
@@ -168,18 +128,101 @@ class AttendanceReportService
             'end_date' => $endDate,
             'summary_rows' => $summaryRows,
             'detail_rows' => $detailRows,
-            'totals' => [
-                'employees' => $summaryRows->count(),
-                'attended' => (int) $summaryRows->sum('total_attended'),
-                'late' => (int) $summaryRows->sum('late'),
-                'late_minutes' => (int) $summaryRows->sum('total_late_minutes'),
-                'leave_days' => (int) ($summaryRows->sum('sakit') + $summaryRows->sum('izin') + $summaryRows->sum('cuti')),
-                'missing_clock_out' => (int) $summaryRows->sum('missing_clock_out'),
-                'penalty_amount' => $grandPenaltyAmount,
-                'formatted_penalty' => 'Rp '.number_format($grandPenaltyAmount, 0, ',', '.'),
-                'flagged' => (int) $summaryRows->sum('flagged'),
-                'formatted_work_hours' => sprintf('%dj %dm', intdiv($grandWorkMinutes, 60), $grandWorkMinutes % 60),
-            ],
+            'totals' => $this->buildTotals($summaryRows),
+        ];
+    }
+
+    /**
+     * @return Collection<int, User>
+     */
+    private function fetchTrackedUsers(?string $division, ?int $userId): Collection
+    {
+        $query = User::query()
+            ->attendanceTracked()
+            ->orderBy('division')
+            ->orderBy('employee_code');
+
+        if ($division !== null && $division !== '') {
+            $query->where('division', $division);
+        }
+
+        if ($userId !== null) {
+            $query->where('id', $userId);
+        }
+
+        return $query->get(['id', 'employee_code', 'name', 'division']);
+    }
+
+    /**
+     * @param  Collection<int, Attendance>  $userAttendances
+     * @param  Collection<int, LeaveRequest>  $userLeaves
+     * @return array<string, mixed>
+     */
+    private function buildUserSummaryRow(
+        User $user,
+        Collection $userAttendances,
+        Collection $userLeaves,
+        ?object $penaltyMetric,
+        CarbonImmutable $startDate,
+        CarbonImmutable $endDate
+    ): array {
+        $leaveDays = $this->countLeaveDaysInWindow($userLeaves, $startDate, $endDate);
+
+        $presentCount = $userAttendances->where('status', AttendanceStatus::Present)->count();
+        $lateCount = $userAttendances->where('status', AttendanceStatus::Late)->count();
+        $fieldDutyCount = $userAttendances->where('status', AttendanceStatus::FieldDuty)->count();
+        $absentRecords = $userAttendances->where('status', AttendanceStatus::Absent)->count();
+        $alphaCount = max(0, $absentRecords - array_sum($leaveDays));
+
+        $totalWorkMinutes = (int) $userAttendances->sum(fn (Attendance $att): int => $att->workDurationMinutes() ?? 0);
+        $totalPenaltyAmount = (float) ($penaltyMetric->total_penalty ?? 0);
+        $leaveDeductionDays = (int) ($penaltyMetric->total_leave_deduction_days ?? 0);
+
+        return [
+            'user_id' => $user->id,
+            'employee_code' => $user->employee_code,
+            'name' => $user->name,
+            'division' => $user->division,
+            'total_attended' => $presentCount + $lateCount + $fieldDutyCount,
+            'present' => $presentCount,
+            'late' => $lateCount,
+            'field_duty' => $fieldDutyCount,
+            'total_late_minutes' => (int) $userAttendances->sum('late_minutes'),
+            'sakit' => $leaveDays[LeaveType::Sakit->value],
+            'izin' => $leaveDays[LeaveType::Izin->value],
+            'cuti' => $leaveDays[LeaveType::Cuti->value],
+            'absent' => $alphaCount,
+            'total_work_minutes' => $totalWorkMinutes,
+            'formatted_work_hours' => sprintf('%dj %dm', intdiv($totalWorkMinutes, 60), $totalWorkMinutes % 60),
+            'missing_clock_out' => $userAttendances->where('is_missing_clock_out', true)->count(),
+            'total_penalty_amount' => $totalPenaltyAmount,
+            'formatted_penalty' => 'Rp '.number_format($totalPenaltyAmount, 0, ',', '.'),
+            'leave_deduction_days' => $leaveDeductionDays,
+            'flagged' => $userAttendances->where('is_flagged', true)->count(),
+        ];
+    }
+
+    /**
+     * @param  Collection<int, array<string, mixed>>  $summaryRows
+     * @return array<string, int|float|string>
+     */
+    private function buildTotals(Collection $summaryRows): array
+    {
+        $grandWorkMinutes = (int) $summaryRows->sum('total_work_minutes');
+        $grandPenaltyAmount = (float) $summaryRows->sum('total_penalty_amount');
+
+        return [
+            'employees' => $summaryRows->count(),
+            'attended' => (int) $summaryRows->sum('total_attended'),
+            'late' => (int) $summaryRows->sum('late'),
+            'late_minutes' => (int) $summaryRows->sum('total_late_minutes'),
+            'leave_days' => (int) ($summaryRows->sum('sakit') + $summaryRows->sum('izin') + $summaryRows->sum('cuti')),
+            'missing_clock_out' => (int) $summaryRows->sum('missing_clock_out'),
+            'penalty_amount' => $grandPenaltyAmount,
+            'formatted_penalty' => 'Rp '.number_format($grandPenaltyAmount, 0, ',', '.'),
+            'leave_deduction_days' => (int) $summaryRows->sum('leave_deduction_days'),
+            'flagged' => (int) $summaryRows->sum('flagged'),
+            'formatted_work_hours' => sprintf('%dj %dm', intdiv($grandWorkMinutes, 60), $grandWorkMinutes % 60),
         ];
     }
 

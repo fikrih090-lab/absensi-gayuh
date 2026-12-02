@@ -13,6 +13,11 @@
                         <span class="inline-flex items-center rounded-lg bg-white/15 px-3 py-1 text-xs font-semibold text-white">
                             {{ $user->employee_code }} &middot; {{ $user->division }}
                         </span>
+                        @if ($user->isIntern())
+                        <span class="inline-flex items-center rounded-lg bg-white/20 px-3 py-1 text-xs font-bold text-white">
+                            {{ $user->role->label() }}
+                        </span>
+                        @endif
                         @if ($user->is_flexible_location)
                         <span class="inline-flex items-center rounded-lg bg-accent px-3 py-1 text-xs font-bold text-primary-dark">
                             Tim Lapangan (Lokasi Fleksibel)

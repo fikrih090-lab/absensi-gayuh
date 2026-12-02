@@ -27,12 +27,23 @@ class AttendancePenaltyFactory extends Factory
             'penalty_date' => now()->subDay()->toDateString(),
             'late_minutes' => 0,
             'amount' => 50000.00,
+            'leave_deduction_days' => 0,
+            'is_leave_deducted' => false,
             'notes' => 'Penandaan otomatis ganti hari: tidak melakukan Clock-Out.',
             'is_waived' => false,
             'waived_by' => null,
             'waived_at' => null,
             'waived_reason' => null,
         ];
+    }
+
+    public function leaveDeduction(int $days = 1, float $amount = 0.00): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'amount' => $amount,
+            'leave_deduction_days' => $days,
+            'is_leave_deducted' => true,
+        ]);
     }
 
     public function waived(?User $approver = null, string $reason = 'Diberikan dispensasi HRD.'): static

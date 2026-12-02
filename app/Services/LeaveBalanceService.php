@@ -32,7 +32,7 @@ class LeaveBalanceService
      */
     public function generateForAllEmployees(int $year, int $defaultQuota = LeaveBalance::DEFAULT_ANNUAL_QUOTA): array
     {
-        $employees = User::query()->active()->employees()->get(['id']);
+        $employees = User::query()->active()->leaveQuotaEligible()->get(['id']);
         $created = 0;
         $existing = 0;
 

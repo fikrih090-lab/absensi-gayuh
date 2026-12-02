@@ -5,14 +5,19 @@ namespace App\Services;
 use App\Enums\PenaltyRuleType;
 use App\Models\Attendance;
 use App\Models\AttendancePenalty;
+use App\Models\LeaveBalance;
 use App\Models\PenaltyRule;
 use App\Models\User;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class PenaltyService
 {
+    public function __construct(
+        private readonly LeaveBalanceService $leaveBalanceService,
+        private readonly AdminBadgeService $badgeService,
+    ) {}
+
     /**
      * Evaluate active late penalty rules (tiered first, otherwise per-minute) and record idempotently.
      */
@@ -64,28 +69,24 @@ class PenaltyService
             }
         }
 
-        if ($matchedRule === null || $computedAmount <= 0) {
+        if ($matchedRule === null) {
             return null;
         }
 
-        $penalty = AttendancePenalty::query()->firstOrCreate(
-            [
-                'attendance_id' => $attendance->id,
-                'penalty_rule_id' => $matchedRule->id,
-            ],
-            [
-                'user_id' => $attendance->user_id,
-                'penalty_type' => $matchedRule->rule_type,
-                'penalty_date' => $attendance->work_date->toDateString(),
-                'late_minutes' => $lateMinutes,
-                'amount' => round($computedAmount, 2),
-                'notes' => "Terlambat {$lateMinutes} menit ({$matchedRule->name}).",
-            ],
+        $leaveDeductionDays = (int) $matchedRule->leave_deduction_days;
+        if ($computedAmount <= 0 && $leaveDeductionDays <= 0) {
+            return null;
+        }
+
+        return $this->createPenaltyIdempotently(
+            attendance: $attendance,
+            rule: $matchedRule,
+            penaltyType: $matchedRule->rule_type,
+            lateMinutes: $lateMinutes,
+            amount: round($computedAmount, 2),
+            requestedLeaveDays: $leaveDeductionDays,
+            baseNotes: "Terlambat {$lateMinutes} menit ({$matchedRule->name}).",
         );
-
-        Cache::forget('admin.nav.badges');
-
-        return $penalty;
     }
 
     public function recordMissingClockOutPenalty(Attendance $attendance, ?PenaltyRule $activeRule = null): ?AttendancePenalty
@@ -103,24 +104,100 @@ class PenaltyService
             return null;
         }
 
-        $penalty = AttendancePenalty::query()->firstOrCreate(
-            [
-                'attendance_id' => $attendance->id,
-                'penalty_rule_id' => $rule->id,
-            ],
-            [
-                'user_id' => $attendance->user_id,
-                'penalty_type' => PenaltyRuleType::NoClockOut,
-                'penalty_date' => $attendance->work_date->toDateString(),
-                'late_minutes' => 0,
-                'amount' => $rule->amount,
-                'notes' => 'Penandaan otomatis ganti hari: tidak melakukan Clock-Out.',
-            ],
+        $amount = round((float) $rule->amount, 2);
+        $leaveDeductionDays = (int) $rule->leave_deduction_days;
+
+        if ($amount <= 0 && $leaveDeductionDays <= 0) {
+            return null;
+        }
+
+        return $this->createPenaltyIdempotently(
+            attendance: $attendance,
+            rule: $rule,
+            penaltyType: PenaltyRuleType::NoClockOut,
+            lateMinutes: 0,
+            amount: $amount,
+            requestedLeaveDays: $leaveDeductionDays,
+            baseNotes: 'Penandaan otomatis ganti hari: tidak melakukan Clock-Out.',
         );
+    }
 
-        Cache::forget('admin.nav.badges');
+    /**
+     * Manually apply leave-quota deduction to an existing active penalty (HRD/Admin action).
+     *
+     * @throws ValidationException
+     */
+    public function applyLeaveDeduction(
+        AttendancePenalty $penalty,
+        User $actor,
+        int $days,
+        bool $clearMonetaryAmount = true,
+        ?string $note = null
+    ): AttendancePenalty {
+        $updated = DB::transaction(function () use ($penalty, $actor, $days, $clearMonetaryAmount, $note): AttendancePenalty {
+            $locked = AttendancePenalty::query()->whereKey($penalty->id)->lockForUpdate()->firstOrFail();
 
-        return $penalty;
+            if ($locked->is_waived) {
+                throw ValidationException::withMessages([
+                    'leave_deduction_days' => 'Denda yang sudah dibebaskan tidak dapat dikenakan potong cuti.',
+                ]);
+            }
+
+            if ($locked->is_leave_deducted) {
+                throw ValidationException::withMessages([
+                    'leave_deduction_days' => 'Pelanggaran ini sudah dikenakan potong cuti sebelumnya.',
+                ]);
+            }
+
+            $employee = User::query()->findOrFail($locked->user_id);
+
+            if (! $employee->canRequestAnnualLeave()) {
+                throw ValidationException::withMessages([
+                    'leave_deduction_days' => "Akun {$employee->name} ({$employee->role->label()}) tidak memiliki kuota cuti tahunan.",
+                ]);
+            }
+
+            $year = (int) $locked->penalty_date->year;
+            $balance = $this->leaveBalanceService->getOrCreateForUser($employee, $year);
+            $lockedBalance = LeaveBalance::query()->whereKey($balance->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedBalance->remaining_days < $days) {
+                throw ValidationException::withMessages([
+                    'leave_deduction_days' => "Sisa kuota cuti {$employee->name} tahun {$year} hanya {$lockedBalance->remaining_days} hari (tidak cukup untuk potong {$days} hari).",
+                ]);
+            }
+
+            $lockedBalance->update([
+                'used_days' => $lockedBalance->used_days + $days,
+                'remaining_days' => $lockedBalance->remaining_days - $days,
+            ]);
+
+            $cleanNote = $note !== null ? trim($note) : '';
+            $auditSuffix = "Potong cuti {$days} hari oleh {$actor->name}";
+            if ($cleanNote !== '') {
+                $auditSuffix .= " ({$cleanNote})";
+            }
+            if ($clearMonetaryAmount) {
+                $auditSuffix .= ' [nominal denda diganti potong cuti]';
+            }
+            $auditSuffix .= '.';
+
+            $existingNotes = trim((string) $locked->notes);
+            $combinedNotes = $existingNotes !== '' ? $existingNotes.' '.$auditSuffix : $auditSuffix;
+
+            $locked->update([
+                'amount' => $clearMonetaryAmount ? 0 : $locked->amount,
+                'leave_deduction_days' => $days,
+                'is_leave_deducted' => true,
+                'notes' => $combinedNotes,
+            ]);
+
+            return $locked->fresh(['user', 'penaltyRule', 'waivedBy']);
+        });
+
+        $this->badgeService->forget();
+
+        return $updated;
     }
 
     /**
@@ -137,6 +214,23 @@ class PenaltyService
                 ]);
             }
 
+            if ($locked->is_leave_deducted && $locked->leave_deduction_days > 0) {
+                $year = (int) $locked->penalty_date->year;
+                $lockedBalance = LeaveBalance::query()
+                    ->where('user_id', $locked->user_id)
+                    ->where('year', $year)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($lockedBalance !== null) {
+                    $restoredUsed = max(0, (int) $lockedBalance->used_days - (int) $locked->leave_deduction_days);
+                    $lockedBalance->update([
+                        'used_days' => $restoredUsed,
+                        'remaining_days' => max(0, (int) $lockedBalance->total_quota - $restoredUsed),
+                    ]);
+                }
+            }
+
             $locked->update([
                 'is_waived' => true,
                 'waived_by' => $waivedBy->id,
@@ -147,8 +241,90 @@ class PenaltyService
             return $locked->fresh(['user', 'penaltyRule', 'waivedBy']);
         });
 
-        Cache::forget('admin.nav.badges');
+        $this->badgeService->forget();
 
         return $updated;
+    }
+
+    private function createPenaltyIdempotently(
+        Attendance $attendance,
+        PenaltyRule $rule,
+        PenaltyRuleType $penaltyType,
+        int $lateMinutes,
+        float $amount,
+        int $requestedLeaveDays,
+        string $baseNotes
+    ): AttendancePenalty {
+        $penalty = DB::transaction(function () use (
+            $attendance,
+            $rule,
+            $penaltyType,
+            $lateMinutes,
+            $amount,
+            $requestedLeaveDays,
+            $baseNotes
+        ): AttendancePenalty {
+            $existing = AttendancePenalty::query()
+                ->where('attendance_id', $attendance->id)
+                ->where('penalty_rule_id', $rule->id)
+                ->lockForUpdate()
+                ->first();
+
+            if ($existing !== null) {
+                return $existing;
+            }
+
+            $actualDeductedDays = 0;
+            $isLeaveDeducted = false;
+            $notes = $baseNotes;
+
+            if ($requestedLeaveDays > 0) {
+                $user = $attendance->relationLoaded('user')
+                    ? $attendance->user
+                    : User::query()->find($attendance->user_id);
+
+                if ($user !== null && $user->canRequestAnnualLeave()) {
+                    $year = (int) $attendance->work_date->year;
+                    $balance = $this->leaveBalanceService->getOrCreateForUser($user, $year);
+                    $lockedBalance = LeaveBalance::query()->whereKey($balance->id)->lockForUpdate()->firstOrFail();
+
+                    $actualDeductedDays = min($requestedLeaveDays, (int) $lockedBalance->remaining_days);
+
+                    if ($actualDeductedDays > 0) {
+                        $lockedBalance->update([
+                            'used_days' => $lockedBalance->used_days + $actualDeductedDays,
+                            'remaining_days' => $lockedBalance->remaining_days - $actualDeductedDays,
+                        ]);
+
+                        $isLeaveDeducted = true;
+                        $notes .= " Potong cuti {$actualDeductedDays} hari.";
+                        if ($actualDeductedDays < $requestedLeaveDays) {
+                            $notes .= " (sisa kuota terbatas {$actualDeductedDays} hari).";
+                        }
+                    } else {
+                        $notes .= ' Sisa kuota cuti 0 hari, tidak memotong cuti.';
+                    }
+                } else {
+                    $notes .= ' Tidak memotong cuti (akun tidak memiliki kuota cuti tahunan).';
+                }
+            }
+
+            return AttendancePenalty::query()->create([
+                'attendance_id' => $attendance->id,
+                'user_id' => $attendance->user_id,
+                'penalty_rule_id' => $rule->id,
+                'penalty_type' => $penaltyType,
+                'penalty_date' => $attendance->work_date->toDateString(),
+                'late_minutes' => $lateMinutes,
+                'amount' => $amount,
+                'leave_deduction_days' => $actualDeductedDays,
+                'is_leave_deducted' => $isLeaveDeducted,
+                'notes' => $notes,
+            ]);
+        });
+
+        $this->badgeService->forget();
+
+        return $penalty;
     }
 }

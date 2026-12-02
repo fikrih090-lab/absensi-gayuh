@@ -1,5 +1,5 @@
 <x-layouts.guest title="Masuk">
-    <div class="relative min-h-screen flex items-center justify-center p-4 sm:p-6 lg:p-10">
+    <div class="relative min-h-dvh flex items-center justify-center p-4 sm:p-6 lg:p-10">
         <div class="pointer-events-none fixed inset-0 -z-10 flex" aria-hidden="true">
             <div class="hidden lg:block w-[36%] bg-primary-soft"></div>
             <div class="flex-1 bg-canvas"></div>
@@ -7,18 +7,22 @@
 
         <div class="w-full max-w-[960px] rounded-3xl bg-surface shadow-float border border-border overflow-hidden grid grid-cols-1 lg:grid-cols-12">
             {{-- Left Brand & Context Panel (shares Dashboard Slate Navy & Warm Peach palette) --}}
-            <div class="lg:col-span-5 bg-[#F2F4F9] px-6 py-7 sm:px-9 sm:py-10 flex flex-col justify-between">
+            <div class="lg:col-span-5 bg-[#F2F4F9] px-6 py-7 sm:px-9 sm:py-10 flex flex-col justify-start">
                 <div>
-                    <a href="{{ route('home') }}" class="inline-flex items-center gap-2.5 min-h-[44px]">
-                        <img
-                            src="{{ asset('images/logo-gayuh.png') }}"
-                            alt="Logo GayuhNet"
-                            class="h-11 w-auto shrink-0 object-contain"
-                        >
-                        <span class="text-lg font-bold tracking-tight text-primary-dark">
-                            ABSENSI<span class="text-accent-strong">.</span>
-                        </span>
-                    </a>
+                    <div class="flex justify-center">
+                        <a href="{{ route('home') }}" class="inline-flex items-center gap-2.5 min-h-[44px]">
+                            <img
+                                src="{{ asset('images/logo-gayuh.webp') }}"
+                                alt="Logo GayuhNet"
+                                width="51"
+                                height="44"
+                                class="h-11 w-auto shrink-0 object-contain"
+                            >
+                            <span class="text-lg font-bold tracking-tight text-primary-dark">
+                                ABSENSI<span class="text-accent-strong">.</span>
+                            </span>
+                        </a>
+                    </div>
 
                     <h1 class="mt-7 text-2xl sm:text-[26px] font-bold leading-snug tracking-tight text-primary-dark">
                         Absensi kantor tercatat akurat dan
@@ -30,11 +34,13 @@
                     </p>
                 </div>
 
-                {{-- Brand illustration matching Dashboard palette --}}
-                <div class="mt-8 hidden lg:flex flex-col items-center">
+                <div class="mt-6 hidden lg:flex flex-col items-center">
                     <img
-                        src="{{ asset('images/logo-gayuh-rhino.png') }}"
-                        alt="GayuhNet — Trusted internet connection for you"
+                        src="{{ asset('images/logo-gayuh-rhino.webp') }}"
+                        alt="GayuhNet - Trusted internet connection for you"
+                        width="260"
+                        height="244"
+                        decoding="async"
                         class="w-full max-w-[260px] h-auto object-contain select-none"
                     >
                 </div>
@@ -58,12 +64,7 @@
                     x-data="{
                         showPassword: false,
                         email: @js(old('email', '')),
-                        password: '',
-                        showDemo: false,
-                        fillDemo(email) {
-                            this.email = email;
-                            this.password = 'password';
-                        }
+                        password: ''
                     }">
                     <h2 class="text-2xl font-bold tracking-tight text-primary-dark">
                         Masuk ke Portal Absensi
@@ -155,51 +156,10 @@
                             Masuk ke Dashboard
                         </button>
                     </form>
-
-                    @if (app()->isLocal())
-                    <div class="mt-6 border-t border-border pt-4">
-                        <button
-                            type="button"
-                            @click="showDemo = !showDemo"
-                            :aria-expanded="showDemo.toString()"
-                            class="flex w-full items-center justify-between min-h-[44px] text-xs font-bold text-primary-dark hover:text-accent-strong transition cursor-pointer">
-                            <span>Akses Cepat Akun Demo (Local)</span>
-                            <svg class="h-4 w-4 transition-transform" :class="{ 'rotate-180': showDemo }" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                                <path d="m6 9 6 6 6-6" />
-                            </svg>
-                        </button>
-
-                        <div x-show="showDemo" x-cloak class="mt-2 grid grid-cols-1 gap-2">
-                            @php
-                            $demoAccounts = [
-                            ['label' => 'Admin Sistem', 'email' => 'admin@absensi.test', 'tag' => 'Admin'],
-                            ['label' => 'HRD Approver', 'email' => 'hrd@absensi.test', 'tag' => 'HRD'],
-                            ['label' => 'Andi (Reguler)', 'email' => 'andi@absensi.test', 'tag' => 'EMP-001'],
-                            ['label' => 'Rizky (Shift Malam)', 'email' => 'rizky@absensi.test', 'tag' => 'EMP-003'],
-                            ['label' => 'Hendra (Lapangan)', 'email' => 'hendra@absensi.test', 'tag' => 'EMP-004'],
-                            ];
-                            @endphp
-                            @foreach ($demoAccounts as $acc)
-                            <button
-                                type="button"
-                                @click="fillDemo('{{ $acc['email'] }}')"
-                                class="flex items-center justify-between min-h-[44px] rounded-xl bg-surface-muted hover:bg-accent-soft px-3.5 py-2 text-left text-xs transition cursor-pointer">
-                                <span class="font-semibold text-primary-dark">{{ $acc['label'] }}</span>
-                                <span class="rounded-md bg-surface px-2 py-0.5 text-[11px] font-bold text-primary-dark border border-border">
-                                    {{ $acc['tag'] }}
-                                </span>
-                            </button>
-                            @endforeach
-                            <p class="mt-1 text-xs text-ink-muted text-center">
-                                Kata sandi akun demo: <code class="font-bold text-primary-dark">password</code>
-                            </p>
-                        </div>
-                    </div>
-                    @endif
                 </div>
 
                 <div class="text-center text-xs text-ink-muted">
-                    Kendala akses akun? Hubungi <span class="font-bold text-primary-dark">Tim HRD atau IT Support</span>
+                    Kendala akses akun? Hubungi <span class="font-bold text-primary-dark">Tim HRD atau Team NOC</span>
                 </div>
             </div>
         </div>
