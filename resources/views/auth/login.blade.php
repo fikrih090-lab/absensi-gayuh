@@ -10,12 +10,11 @@
             <div class="lg:col-span-5 bg-[#F2F4F9] px-6 py-7 sm:px-9 sm:py-10 flex flex-col justify-between">
                 <div>
                     <a href="{{ route('home') }}" class="inline-flex items-center gap-2.5 min-h-[44px]">
-                        <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-soft border border-accent/50">
-                            <svg class="h-5 w-5 text-accent-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10Z" />
-                                <circle cx="12" cy="11" r="2.2" fill="currentColor" />
-                            </svg>
-                        </span>
+                        <img
+                            src="{{ asset('images/logo-gayuh.png') }}"
+                            alt="Logo GayuhNet"
+                            class="h-11 w-auto shrink-0 object-contain"
+                        >
                         <span class="text-lg font-bold tracking-tight text-primary-dark">
                             ABSENSI<span class="text-accent-strong">.</span>
                         </span>
@@ -31,36 +30,13 @@
                     </p>
                 </div>
 
-                {{-- Product-specific GPS & live selfie diagram matching Dashboard palette --}}
+                {{-- Brand illustration matching Dashboard palette --}}
                 <div class="mt-8 hidden lg:flex flex-col items-center">
-                    <svg class="w-full max-w-[260px] h-auto" viewBox="0 0 300 220" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                        <path d="M18 192C18 175.431 31.4315 162 48 162C53.6 162 58.8 163.5 63.3 166.2C70.4 151.8 85.2 142 102.3 142C122.4 142 139.4 155.5 144.6 174C149.2 171.4 154.6 170 160.3 170C173.4 170 184.5 177.9 189.4 189.3C194.2 186.5 199.9 185 206 185C221.5 185 234.4 195.7 237.8 210H28C22.4 205.5 18 199.2 18 192Z" fill="#FFFFFF" />
-                        <path d="M72 210C76.5 194.5 90.8 183 108 183C118.4 183 127.8 187.2 134.5 194C141.6 180.2 156 171 172.5 171C194.2 171 212.1 187.2 214.8 208.2C219.8 203.7 226.4 201 233.7 201C249.3 201 262 213.6 262 220H66C66 216.2 68.4 212.9 72 210Z" fill="#FFFFFF" />
-
-                        <circle cx="150" cy="104" r="76" stroke="#4A5578" stroke-opacity="0.14" stroke-width="2" stroke-dasharray="5 5" />
-                        <circle cx="150" cy="104" r="52" fill="#F5B195" fill-opacity="0.22" />
-
-                        <rect x="96" y="24" width="108" height="156" rx="20" fill="#4A5578" />
-                        <rect x="103" y="32" width="94" height="140" rx="14" fill="#FFFFFF" />
-                        <rect x="136" y="38" width="28" height="4" rx="2" fill="#E2E6EE" />
-
-                        <circle cx="150" cy="78" r="24" fill="#FDF0EA" />
-                        <circle cx="150" cy="72" r="9" fill="#4A5578" />
-                        <path d="M135 94C137.5 86.5 143 83 150 83C157 83 162.5 86.5 165 94" fill="#4A5578" />
-
-                        <rect x="119" y="112" width="62" height="10" rx="5" fill="#EEF0F6" />
-                        <rect x="128" y="128" width="44" height="7" rx="3.5" fill="#E2E6EE" />
-                        <rect x="117" y="144" width="66" height="18" rx="9" fill="#F5B195" />
-                        <path d="M144 153L148 157L156 149" stroke="#2D3652" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-
-                        <rect x="184" y="44" width="46" height="46" rx="12" fill="#2D3652" />
-                        <path d="M207 78C207 78 197 69.8 197 62.5C197 57.25 201.48 53 207 53C212.52 53 217 57.25 217 62.5C217 69.8 207 78 207 78Z" fill="#F5B195" />
-                        <circle cx="207" cy="62.5" r="3.5" fill="#2D3652" />
-
-                        <rect x="64" y="110" width="46" height="46" rx="12" fill="#FFFFFF" stroke="#E2E6EE" stroke-width="1.5" />
-                        <circle cx="87" cy="133" r="12" fill="#FDF0EA" stroke="#A84422" stroke-width="2" />
-                        <path d="M87 127V133L91 136" stroke="#2D3652" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
+                    <img
+                        src="{{ asset('images/logo-gayuh-rhino.png') }}"
+                        alt="GayuhNet — Trusted internet connection for you"
+                        class="w-full max-w-[260px] h-auto object-contain select-none"
+                    >
                 </div>
             </div>
 

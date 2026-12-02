@@ -61,12 +61,11 @@
         <aside class="hidden lg:flex lg:flex-col lg:w-[248px] lg:fixed lg:inset-y-0 lg:left-0 bg-surface border-r border-border z-30">
             <div class="h-[76px] px-6 flex items-center gap-3">
                 <a href="{{ route('home') }}" class="flex items-center gap-2.5 min-h-[44px]">
-                    <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-accent-soft border border-accent/50">
-                        <svg class="h-5 w-5 text-accent-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10Z" />
-                            <circle cx="12" cy="11" r="2.2" fill="currentColor" />
-                        </svg>
-                    </span>
+                    <img
+                        src="{{ asset('images/logo-gayuh.png') }}"
+                        alt="Logo GayuhNet"
+                        class="h-10 w-auto shrink-0 object-contain"
+                    >
                     <div>
                         <span class="block text-[16px] font-bold tracking-tight text-primary-dark leading-none">
                             ABSENSI<span class="text-accent-strong">.</span>
@@ -140,11 +139,12 @@
         <div class="flex-1 flex flex-col min-w-0 lg:pl-[248px]">
             <header class="sticky top-0 z-20 h-[64px] lg:h-[76px] bg-surface border-b border-border px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
                 <div class="flex items-center gap-3 min-w-0">
-                    <a href="{{ route('home') }}" class="lg:hidden flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft border border-accent/50" aria-label="Beranda Absensi">
-                        <svg class="h-5 w-5 text-accent-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10Z" />
-                            <circle cx="12" cy="11" r="2.2" fill="currentColor" />
-                        </svg>
+                    <a href="{{ route('home') }}" class="lg:hidden flex h-11 w-auto shrink-0 items-center justify-center" aria-label="Beranda Absensi">
+                        <img
+                            src="{{ asset('images/logo-gayuh.png') }}"
+                            alt="Logo GayuhNet"
+                            class="h-10 w-auto object-contain"
+                        >
                     </a>
                     <div class="min-w-0">
                         <h1 class="text-base sm:text-xl font-bold tracking-tight text-primary-dark truncate">
