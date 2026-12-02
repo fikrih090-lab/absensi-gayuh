@@ -1,5 +1,7 @@
 @import 'tailwindcss';
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
 @source '../views/**/*.blade.php';
@@ -77,4 +79,85 @@
     [x-cloak] {
         display: none !important;
     }
+
+    :root.dark {
+        color-scheme: dark;
+
+        --color-canvas: #0E1320;
+        --color-surface: #161D2E;
+        --color-surface-muted: #1F283D;
+        --color-surface-subtle: #1A2235;
+        --color-border: #2B3650;
+        --color-border-strong: #3B496B;
+
+        --color-primary: #3B486B;
+        --color-primary-hover: #4B5A84;
+        --color-primary-dark: #090D16;
+        --color-primary-soft: #242E47;
+
+        --color-accent: #F5B195;
+        --color-accent-hover: #F8C3AC;
+        --color-accent-strong: #F5B195;
+        --color-accent-soft: #342322;
+
+        --color-ink: #EDF1FA;
+        --color-ink-muted: #A4B0C8;
+        --color-ink-subtle: #8F9CB8;
+        --color-dark-cta: #181F30;
+
+        --color-success: #6EE7B7;
+        --color-success-soft: #122D25;
+        --color-warning: #FCD34D;
+        --color-warning-soft: #332510;
+        --color-danger: #FCA5A5;
+        --color-danger-soft: #36191E;
+
+        --shadow-card: 0 1px 4px rgba(0, 0, 0, 0.35);
+        --shadow-float: 0 16px 36px -10px rgba(0, 0, 0, 0.55);
+    }
+}
+
+/* Dark mode contrast guards for semantic utility combinations. */
+.dark .text-primary-dark,
+.dark .hover\:text-primary-dark:hover,
+.dark .file\:text-primary-dark::file-selector-button {
+    color: #F1F5FD;
+}
+
+.dark .bg-accent,
+.dark .bg-accent.text-primary-dark,
+.dark .bg-accent > .text-primary-dark,
+.dark .bg-accent > * > .text-primary-dark,
+.dark .hover\:bg-accent:hover,
+.dark .hover\:bg-accent:hover.text-primary-dark,
+.dark .hover\:bg-accent:hover.hover\:text-primary-dark:hover,
+.dark .bg-accent-strong.text-white {
+    color: #181F30;
+}
+
+.dark .bg-accent .bg-surface.text-primary-dark,
+.dark .bg-accent .bg-surface .text-primary-dark {
+    color: #F1F5FD;
+}
+
+.dark .bg-success {
+    background-color: #157A57;
+}
+
+.dark .bg-danger,
+.dark .hover\:bg-danger:hover {
+    background-color: #B92B2B;
+}
+
+.dark .bg-warning {
+    background-color: #A15C0B;
+}
+
+.dark ::selection {
+    background-color: rgba(245, 177, 149, 0.35);
+    color: #F1F5FD;
+}
+
+.dark :is(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline-color: #F5B195;
 }

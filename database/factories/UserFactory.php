@@ -23,12 +23,15 @@ class UserFactory extends Factory
     {
         return [
             'employee_code' => 'EMP-'.strtoupper(fake()->unique()->bothify('###??')),
+            'nik' => fake()->unique()->numerify('3171############'),
             'name' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),
+            'phone' => fake()->numerify('0812########'),
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'role' => UserRole::Employee,
             'division' => fake()->randomElement(['Engineering', 'Finance', 'Operasional', 'Sales', 'Human Resources']),
+            'base_salary' => 5500000.00,
             'default_office_id' => OfficeLocation::factory(),
             'is_flexible_location' => false,
             'is_active' => true,

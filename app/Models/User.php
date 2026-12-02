@@ -15,11 +15,14 @@ use Illuminate\Notifications\Notifiable;
 
 #[Fillable([
     'employee_code',
+    'nik',
     'name',
     'email',
+    'phone',
     'password',
     'role',
     'division',
+    'base_salary',
     'default_office_id',
     'is_flexible_location',
     'is_active',
@@ -39,9 +42,15 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'role' => UserRole::class,
+            'base_salary' => 'decimal:2',
             'is_flexible_location' => 'boolean',
             'is_active' => 'boolean',
         ];
+    }
+
+    public function formattedBaseSalary(): string
+    {
+        return 'Rp '.number_format((float) $this->base_salary, 0, ',', '.');
     }
 
     /**

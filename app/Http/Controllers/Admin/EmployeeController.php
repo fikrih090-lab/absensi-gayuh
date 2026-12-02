@@ -31,6 +31,8 @@ class EmployeeController extends Controller
             $query->where(function ($q) use ($search): void {
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('employee_code', 'like', "%{$search}%")
+                    ->orWhere('nik', 'like', "%{$search}%")
+                    ->orWhere('phone', 'like', "%{$search}%")
                     ->orWhere('email', 'like', "%{$search}%");
             });
         }
@@ -70,14 +72,19 @@ class EmployeeController extends Controller
     public function store(StoreEmployeeRequest $request): RedirectResponse
     {
         $validated = $request->validated();
+        $nik = trim((string) ($validated['nik'] ?? ''));
+        $phone = trim((string) ($validated['phone'] ?? ''));
 
         User::query()->create([
             'employee_code' => Str::upper(trim($validated['employee_code'])),
+            'nik' => $nik !== '' ? $nik : null,
             'name' => trim($validated['name']),
             'email' => Str::lower(trim($validated['email'])),
+            'phone' => $phone !== '' ? $phone : null,
             'password' => Hash::make($validated['password']),
             'role' => $validated['role'],
             'division' => trim($validated['division']),
+            'base_salary' => round((float) ($validated['base_salary'] ?? 0), 2),
             'default_office_id' => $validated['default_office_id'] ?? null,
             'is_flexible_location' => $request->boolean('is_flexible_location'),
             'is_active' => $request->boolean('is_active', true),
@@ -92,13 +99,18 @@ class EmployeeController extends Controller
     public function update(UpdateEmployeeRequest $request, User $user): RedirectResponse
     {
         $validated = $request->validated();
+        $nik = trim((string) ($validated['nik'] ?? ''));
+        $phone = trim((string) ($validated['phone'] ?? ''));
 
         $payload = [
             'employee_code' => Str::upper(trim($validated['employee_code'])),
+            'nik' => $nik !== '' ? $nik : null,
             'name' => trim($validated['name']),
             'email' => Str::lower(trim($validated['email'])),
+            'phone' => $phone !== '' ? $phone : null,
             'role' => $validated['role'],
             'division' => trim($validated['division']),
+            'base_salary' => round((float) ($validated['base_salary'] ?? 0), 2),
             'default_office_id' => $validated['default_office_id'] ?? null,
             'is_flexible_location' => $request->boolean('is_flexible_location'),
             'is_active' => $request->boolean('is_active'),

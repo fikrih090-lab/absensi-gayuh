@@ -174,23 +174,23 @@
                     <div class="my-4 flex items-center justify-center">
                         <div class="relative h-28 w-28 flex items-center justify-center">
                             <svg class="h-full w-full -rotate-90" viewBox="0 0 120 120" aria-hidden="true">
-                                <circle cx="60" cy="60" r="48" stroke="#EEF0F6" stroke-width="10" fill="none" />
+                                <circle cx="60" cy="60" r="48" class="stroke-primary-soft" stroke-width="10" fill="none" />
                                 <circle
                                     cx="60"
                                     cy="60"
                                     r="48"
-                                    stroke="#4A5578"
+                                    class="stroke-primary dark:stroke-[#7C91C4]"
                                     stroke-width="10"
                                     stroke-linecap="round"
                                     fill="none"
                                     stroke-dasharray="{{ round(301.6 * ($presentPercent / 100), 1) }} 301.6"
                                 />
-                                <circle cx="60" cy="60" r="34" stroke="#FDF0EA" stroke-width="8" fill="none" />
+                                <circle cx="60" cy="60" r="34" class="stroke-accent-soft" stroke-width="8" fill="none" />
                                 <circle
                                     cx="60"
                                     cy="60"
                                     r="34"
-                                    stroke="#F5B195"
+                                    class="stroke-accent"
                                     stroke-width="8"
                                     stroke-linecap="round"
                                     fill="none"
