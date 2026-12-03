@@ -11,6 +11,7 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -22,6 +23,8 @@ class AttendanceService
     public const float MAX_ACCURACY_METERS = 100.0;
 
     public const int OVERNIGHT_WINDOW_HOURS = 16;
+
+    public const int DYNAMIC_SHIFT_EARLY_WINDOW_MINUTES = 120;
 
     public const int ANTI_FRAUD_WINDOW_MINUTES = 5;
 
@@ -38,9 +41,17 @@ class AttendanceService
      *
      * @throws ValidationException
      */
-    public function resolveShiftContextForClockIn(User $user, ?CarbonInterface $now = null): array
-    {
+    public function resolveShiftContextForClockIn(
+        User $user,
+        ?CarbonInterface $now = null,
+        ?int $requestedShiftId = null
+    ): array {
         $moment = CarbonImmutable::instance($now ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
+
+        if ($user->hasDynamicShiftRotation()) {
+            return $this->resolveDynamicShiftContext($moment, $requestedShiftId);
+        }
+
         $yesterdayDate = $moment->subDay()->toDateString();
         $todayDate = $moment->toDateString();
 
@@ -53,15 +64,21 @@ class AttendanceService
 
         $yesterdaySchedule = $schedules->get($yesterdayDate);
 
-        if ($yesterdaySchedule?->shift !== null && $yesterdaySchedule->shift->is_overnight) {
-            $overnightEndAt = CarbonImmutable::parse(
-                $todayDate.' '.$yesterdaySchedule->shift->end_time,
-                $moment->getTimezone()
-            );
+        if ($yesterdaySchedule?->shift !== null && $yesterdaySchedule->shift->isOvernightShift()) {
+            $overnightEndAt = $yesterdaySchedule->shift->windowBoundsForWorkDate(
+                $yesterdayDate,
+                $moment->getTimezone()->getName()
+            )['end'];
 
             $hasYesterdayAttendance = $user->attendances()->forDate($yesterdayDate)->exists();
 
             if (! $hasYesterdayAttendance && $moment->lessThanOrEqualTo($overnightEndAt)) {
+                if ($requestedShiftId !== null && $requestedShiftId !== $yesterdaySchedule->shift->id) {
+                    throw ValidationException::withMessages([
+                        'shift_id' => 'Divisi Anda menggunakan jadwal shift harian yang telah ditetapkan HRD.',
+                    ]);
+                }
+
                 return [
                     'work_date' => $yesterdayDate,
                     'shift' => $yesterdaySchedule->shift,
@@ -81,10 +98,197 @@ class AttendanceService
             ]);
         }
 
+        if ($requestedShiftId !== null && $requestedShiftId !== $shift->id) {
+            throw ValidationException::withMessages([
+                'shift_id' => 'Divisi Anda menggunakan jadwal shift harian yang telah ditetapkan HRD.',
+            ]);
+        }
+
         return [
             'work_date' => $todayDate,
             'shift' => $shift,
         ];
+    }
+
+    /**
+     * Fetch the 3 operational rotational shifts (Pagi, Siang, Malam) for NOC and Helpdesk.
+     *
+     * @return Collection<int, Shift>
+     */
+    public function resolveDynamicRotationalShifts(): Collection
+    {
+        $allShifts = Shift::query()
+            ->orderBy('start_time')
+            ->orderBy('id')
+            ->get();
+
+        $namedRotational = $allShifts
+            ->filter(fn (Shift $shift): bool => preg_match('/\b(pagi|siang|malam)\b/i', (string) $shift->name) === 1)
+            ->values();
+
+        if ($namedRotational->isNotEmpty()) {
+            return $namedRotational;
+        }
+
+        $nonRegular = $allShifts
+            ->filter(fn (Shift $shift): bool => strtolower(trim((string) $shift->name)) !== 'reguler')
+            ->values();
+
+        return $nonRegular->isNotEmpty() ? $nonRegular : $allShifts->values();
+    }
+
+    /**
+     * Build UI-ready rotational shift options along with automatic recommendation and time-window status.
+     *
+     * @return array<int, array{
+     *     id: int,
+     *     name: string,
+     *     time_range: string,
+     *     late_tolerance_minutes: int,
+     *     is_overnight: bool,
+     *     within_window: bool,
+     *     recommended: bool
+     * }>
+     */
+    public function getDynamicShiftOptionsForMoment(
+        ?CarbonInterface $now = null,
+        ?int $recommendedShiftId = null
+    ): array {
+        $moment = CarbonImmutable::instance($now ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
+        $rotationalShifts = $this->resolveDynamicRotationalShifts();
+
+        if ($rotationalShifts->isEmpty()) {
+            return [];
+        }
+
+        $candidates = $this->buildDynamicShiftCandidates($rotationalShifts, $moment);
+
+        if ($recommendedShiftId === null) {
+            try {
+                $recommendedShiftId = $this->resolveDynamicShiftContext($moment)['shift']->id;
+            } catch (ValidationException) {
+                $recommendedShiftId = null;
+            }
+        }
+
+        return $rotationalShifts->map(function (Shift $shift) use ($candidates, $recommendedShiftId): array {
+            $withinWindow = $candidates->contains(
+                fn (array $candidate): bool => $candidate['shift']->id === $shift->id && $candidate['is_within_window']
+            );
+
+            return [
+                'id' => $shift->id,
+                'name' => $shift->name,
+                'time_range' => $shift->formattedTimeRange(),
+                'late_tolerance_minutes' => $shift->late_tolerance_minutes,
+                'is_overnight' => $shift->isOvernightShift(),
+                'within_window' => $withinWindow,
+                'recommended' => $shift->id === $recommendedShiftId,
+            ];
+        })->all();
+    }
+
+    /**
+     * @return array{work_date: string, shift: Shift}
+     *
+     * @throws ValidationException
+     */
+    private function resolveDynamicShiftContext(CarbonImmutable $moment, ?int $requestedShiftId = null): array
+    {
+        $rotationalShifts = $this->resolveDynamicRotationalShifts();
+
+        if ($rotationalShifts->isEmpty()) {
+            throw ValidationException::withMessages([
+                'shift' => 'Master shift rotasi (Pagi, Siang, Malam) belum tersedia. Hubungi HRD atau Admin.',
+            ]);
+        }
+
+        $candidates = $this->buildDynamicShiftCandidates($rotationalShifts, $moment);
+
+        if ($requestedShiftId !== null) {
+            /** @var Shift|null $requestedShift */
+            $requestedShift = $rotationalShifts->firstWhere('id', $requestedShiftId);
+
+            if ($requestedShift === null) {
+                throw ValidationException::withMessages([
+                    'shift_id' => 'Divisi NOC dan Helpdesk hanya dapat memilih Shift Pagi, Siang, atau Malam.',
+                ]);
+            }
+
+            $matched = $candidates
+                ->filter(fn (array $candidate): bool => $candidate['shift']->id === $requestedShift->id && $candidate['is_within_window'])
+                ->sortBy('distance_to_start_seconds')
+                ->first();
+
+            if ($matched === null) {
+                throw ValidationException::withMessages([
+                    'shift_id' => "Waktu clock-in ({$moment->format('H:i')} WIB) berada di luar rentang wajar Shift {$requestedShift->name} ({$requestedShift->formattedTimeRange()}).",
+                ]);
+            }
+
+            return [
+                'work_date' => $matched['work_date'],
+                'shift' => $matched['shift'],
+            ];
+        }
+
+        $inWindowCandidates = $candidates->filter(fn (array $candidate): bool => $candidate['is_within_window']);
+        $pool = $inWindowCandidates->isNotEmpty() ? $inWindowCandidates : $candidates;
+
+        $selected = $pool
+            ->sortBy([
+                ['distance_to_start_seconds', 'asc'],
+                ['is_started', 'desc'],
+                ['start_at_timestamp', 'asc'],
+            ])
+            ->first();
+
+        return [
+            'work_date' => $selected['work_date'],
+            'shift' => $selected['shift'],
+        ];
+    }
+
+    /**
+     * @param  Collection<int, Shift>  $rotationalShifts
+     * @return Collection<int, array{
+     *     work_date: string,
+     *     shift: Shift,
+     *     start_at_timestamp: int,
+     *     is_within_window: bool,
+     *     is_started: int,
+     *     distance_to_start_seconds: int
+     * }>
+     */
+    private function buildDynamicShiftCandidates(Collection $rotationalShifts, CarbonImmutable $moment): Collection
+    {
+        $timezone = $moment->getTimezone()->getName();
+        $todayDate = $moment->toDateString();
+        $yesterdayDate = $moment->subDay()->toDateString();
+        $candidates = collect();
+
+        foreach ($rotationalShifts as $shift) {
+            $datesToEvaluate = $shift->isOvernightShift()
+                ? [$yesterdayDate, $todayDate]
+                : [$todayDate];
+
+            foreach ($datesToEvaluate as $workDate) {
+                $bounds = $shift->windowBoundsForWorkDate($workDate, $timezone);
+                $windowStart = $bounds['start']->subMinutes(self::DYNAMIC_SHIFT_EARLY_WINDOW_MINUTES);
+                $windowEnd = $bounds['end'];
+
+                $candidates->push([
+                    'work_date' => $workDate,
+                    'shift' => $shift,
+                    'start_at_timestamp' => $bounds['start']->timestamp,
+                    'is_within_window' => $moment->betweenIncluded($windowStart, $windowEnd),
+                    'is_started' => $moment->greaterThanOrEqualTo($bounds['start']) ? 1 : 0,
+                    'distance_to_start_seconds' => (int) abs($moment->diffInSeconds($bounds['start'])),
+                ]);
+            }
+        }
+
+        return $candidates;
     }
 
     public function findActiveOpenSession(User $user, ?CarbonInterface $now = null): ?Attendance
@@ -142,7 +346,8 @@ class AttendanceService
         UploadedFile $photo,
         ?string $ipAddress,
         ?string $userAgent,
-        ?CarbonInterface $serverNow = null
+        ?CarbonInterface $serverNow = null,
+        ?int $shiftId = null
     ): Attendance {
         $now = CarbonImmutable::instance($serverNow ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
 
@@ -157,7 +362,7 @@ class AttendanceService
             ]);
         }
 
-        $shiftContext = $this->resolveShiftContextForClockIn($user, $now);
+        $shiftContext = $this->resolveShiftContextForClockIn($user, $now, $shiftId);
         $workDate = $shiftContext['work_date'];
         $shift = $shiftContext['shift'];
         $lateMinutes = $this->calculateLateMinutes($shift, $workDate, $now);

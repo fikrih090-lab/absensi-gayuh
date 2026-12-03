@@ -149,6 +149,11 @@ class User extends Authenticatable
         return $this->role?->canRequestAnnualLeave() ?? false;
     }
 
+    public function hasDynamicShiftRotation(): bool
+    {
+        return preg_match('/\b(noc|admin(?:istrasi)?|help\s*desk)\b/i', trim((string) $this->division)) === 1;
+    }
+
     /**
      * @param  Builder<User>  $query
      * @return Builder<User>

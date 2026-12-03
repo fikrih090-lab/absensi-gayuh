@@ -149,6 +149,9 @@ class LeaveRequestService
 
             $fallbackShift = Shift::query()->where('name', 'Reguler')->first()
                 ?? Shift::query()->orderBy('id')->first();
+            $rotationalFallbackShift = $employee->hasDynamicShiftRotation()
+                ? Shift::query()->where('name', 'Pagi')->first() ?? $fallbackShift
+                : $fallbackShift;
 
             $period = CarbonPeriod::create(
                 $locked->start_date->startOfDay(),
@@ -185,7 +188,7 @@ class LeaveRequestService
                 Attendance::query()->create([
                     'user_id' => $employee->id,
                     'office_id' => $employee->default_office_id,
-                    'shift_id' => $scheduledShifts->get($workDate) ?? $fallbackShift?->id,
+                    'shift_id' => $scheduledShifts->get($workDate) ?? $rotationalFallbackShift?->id,
                     'work_date' => $workDate,
                     'clock_in_at' => null,
                     'clock_out_at' => null,

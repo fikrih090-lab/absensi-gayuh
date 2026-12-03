@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonImmutable;
 use Database\Factories\ShiftFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -47,12 +48,36 @@ class Shift extends Model
         return $this->hasMany(Attendance::class);
     }
 
+    public function isOvernightShift(): bool
+    {
+        return (bool) $this->is_overnight || ((string) $this->end_time <= (string) $this->start_time);
+    }
+
+    /**
+     * @return array{start: CarbonImmutable, end: CarbonImmutable}
+     */
+    public function windowBoundsForWorkDate(string $workDate, ?string $timezone = null): array
+    {
+        $tz = $timezone ?? config('app.timezone', 'Asia/Jakarta');
+        $start = CarbonImmutable::parse($workDate.' '.$this->start_time, $tz);
+        $end = CarbonImmutable::parse($workDate.' '.$this->end_time, $tz);
+
+        if ($this->isOvernightShift() && $end->lessThanOrEqualTo($start)) {
+            $end = $end->addDay();
+        }
+
+        return [
+            'start' => $start,
+            'end' => $end,
+        ];
+    }
+
     public function formattedTimeRange(): string
     {
         $start = substr((string) $this->start_time, 0, 5);
         $end = substr((string) $this->end_time, 0, 5);
 
-        return $this->is_overnight
+        return $this->isOvernightShift()
             ? "{$start} - {$end} (+1 hari)"
             : "{$start} - {$end}";
     }

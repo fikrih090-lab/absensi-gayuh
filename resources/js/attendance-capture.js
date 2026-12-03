@@ -31,6 +31,9 @@ function register(Alpine) {
         employeeName: config.employeeName,
         employeeCode: config.employeeCode,
         isFlexibleLocation: Boolean(config.isFlexibleLocation),
+        isDynamicShift: Boolean(config.isDynamicShift),
+        shiftOptions: Array.isArray(config.shiftOptions) ? config.shiftOptions : [],
+        selectedShiftId: config.selectedShiftId ? Number(config.selectedShiftId) : null,
         office: config.office,
         clockInUrl: config.clockInUrl,
         clockOutUrl: config.clockOutUrl,
@@ -93,6 +96,24 @@ function register(Alpine) {
                 return false;
             }
             return this.distanceMeters <= Number(this.office.radiusMeters);
+        },
+
+        get selectedShift() {
+            if (!this.shiftOptions.length) {
+                return null;
+            }
+            return (
+                this.shiftOptions.find((option) => Number(option.id) === Number(this.selectedShiftId)) ||
+                this.shiftOptions.find((option) => option.recommended) ||
+                this.shiftOptions[0]
+            );
+        },
+
+        selectShift(option) {
+            if (!option || !option.within_window || this.mode !== 'clock_in' || this.submitting) {
+                return;
+            }
+            this.selectedShiftId = Number(option.id);
         },
 
         get locationAllowed() {
@@ -365,6 +386,9 @@ function register(Alpine) {
                 formData.append('longitude', String(this.longitude));
                 formData.append('accuracy', String(this.accuracy));
                 formData.append('photo', webpBlob, `selfie-${this.mode}.webp`);
+                if (this.mode === 'clock_in' && this.isDynamicShift && this.selectedShiftId) {
+                    formData.append('shift_id', String(this.selectedShiftId));
+                }
 
                 const endpoint = this.mode === 'clock_in' ? this.clockInUrl : this.clockOutUrl;
 

@@ -47,7 +47,12 @@ class AttendanceController extends Controller
                 : null
         );
 
-        $activeShift = $openSession?->shift ?? $shiftContext['shift'] ?? null;
+        $activeShift = $openSession?->shift ?? $activeAttendance?->shift ?? $shiftContext['shift'] ?? null;
+
+        $isDynamicShift = $user->hasDynamicShiftRotation();
+        $shiftOptions = $isDynamicShift
+            ? $this->attendanceService->getDynamicShiftOptionsForMoment($now, $activeShift?->id)
+            : [];
 
         $mode = 'completed';
         if ($openSession !== null) {
@@ -66,6 +71,8 @@ class AttendanceController extends Controller
             'now' => $now,
             'office' => $office,
             'shift' => $activeShift,
+            'isDynamicShift' => $isDynamicShift,
+            'shiftOptions' => $shiftOptions,
             'workDate' => $workDate,
             'activeAttendance' => $activeAttendance,
             'mode' => $mode,
@@ -78,6 +85,8 @@ class AttendanceController extends Controller
 
     public function clockIn(ClockInRequest $request): JsonResponse
     {
+        $requestedShiftId = $request->validated('shift_id');
+
         $attendance = $this->attendanceService->clockIn(
             user: $request->user(),
             latitude: (float) $request->validated('latitude'),
@@ -86,6 +95,7 @@ class AttendanceController extends Controller
             photo: $request->file('photo'),
             ipAddress: $request->ip(),
             userAgent: $request->userAgent(),
+            shiftId: $requestedShiftId !== null ? (int) $requestedShiftId : null,
         );
 
         return response()->json([
@@ -99,7 +109,10 @@ class AttendanceController extends Controller
                 'late_minutes' => $attendance->late_minutes,
                 'distance_in_meters' => $attendance->distance_in_meters,
                 'office_name' => $attendance->office?->name,
+                'shift_id' => $attendance->shift_id,
                 'shift_name' => $attendance->shift?->name,
+                'shift_range' => $attendance->shift?->formattedTimeRange(),
+                'is_overnight' => $attendance->shift?->isOvernightShift() ?? false,
                 'photo_in_url' => $attendance->photoInUrl(),
                 'is_flagged' => $attendance->is_flagged,
             ],
@@ -123,6 +136,8 @@ class AttendanceController extends Controller
                 'work_date' => $attendance->work_date->toDateString(),
                 'clock_in_at' => $attendance->clock_in_at?->format('H:i:s'),
                 'clock_out_at' => $attendance->clock_out_at?->format('H:i:s'),
+                'shift_id' => $attendance->shift_id,
+                'shift_name' => $attendance->shift?->name,
                 'work_duration' => $attendance->formattedWorkDuration(),
                 'photo_out_url' => $attendance->photoOutUrl(),
             ],

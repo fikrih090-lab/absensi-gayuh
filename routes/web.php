@@ -122,6 +122,7 @@ Route::middleware(['auth', 'active'])->group(function (): void {
             Route::delete('/lokasi-kantor/{officeLocation}', [AdminOfficeLocationController::class, 'destroy'])->name('offices.destroy');
 
             Route::get('/shift', [AdminShiftController::class, 'index'])->name('shifts.index');
+            Route::put('/shift/rotasi-dinamis', [AdminShiftController::class, 'updateDynamic'])->name('shifts.update-dynamic');
             Route::post('/shift', [AdminShiftController::class, 'store'])->name('shifts.store');
             Route::put('/shift/{shift}', [AdminShiftController::class, 'update'])->name('shifts.update');
             Route::delete('/shift/{shift}', [AdminShiftController::class, 'destroy'])->name('shifts.destroy');

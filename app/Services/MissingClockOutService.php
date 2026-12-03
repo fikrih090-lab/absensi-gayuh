@@ -118,14 +118,14 @@ class MissingClockOutService
     {
         $shift = $attendance->shift;
 
-        if ($shift === null || ! $shift->is_overnight) {
+        if ($shift === null || ! $shift->isOvernightShift()) {
             return false;
         }
 
-        $shiftEndAt = CarbonImmutable::parse(
-            $attendance->work_date->addDay()->toDateString().' '.$shift->end_time,
+        $shiftEndAt = $shift->windowBoundsForWorkDate(
+            $attendance->work_date->toDateString(),
             $timezone
-        );
+        )['end'];
 
         return $now->lessThanOrEqualTo($shiftEndAt->addHours(self::OVERNIGHT_TOLERANCE_HOURS));
     }

@@ -5,18 +5,25 @@ namespace App\Http\Controllers\Employee;
 use App\Enums\AttendanceStatus;
 use App\Enums\LeaveStatus;
 use App\Http\Controllers\Controller;
+use App\Services\AttendanceService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
+    public function __construct(
+        private readonly AttendanceService $attendanceService,
+    ) {}
+
     public function __invoke(Request $request): View
     {
         $user = $request->user();
         $user->loadMissing('defaultOffice:id,name,radius_meters');
 
         $today = CarbonImmutable::now(config('app.timezone', 'Asia/Jakarta'));
+        $isDynamicShift = $user->hasDynamicShiftRotation();
 
         $todaySchedule = $user->shiftSchedules()
             ->with('shift:id,name,start_time,end_time,late_tolerance_minutes,is_overnight')
@@ -24,14 +31,30 @@ class DashboardController extends Controller
             ->first();
 
         $openAttendance = $user->attendances()
-            ->with(['shift:id,name,start_time,end_time,is_overnight', 'office:id,name'])
-            ->openWithinHours(16, $today)
+            ->with(['shift:id,name,start_time,end_time,late_tolerance_minutes,is_overnight', 'office:id,name'])
+            ->openWithinHours(AttendanceService::OVERNIGHT_WINDOW_HOURS, $today)
             ->first();
 
         $todayAttendance = $openAttendance ?? $user->attendances()
-            ->with(['shift:id,name,start_time,end_time,is_overnight', 'office:id,name'])
+            ->with(['shift:id,name,start_time,end_time,late_tolerance_minutes,is_overnight', 'office:id,name'])
             ->forDate($today)
             ->first();
+
+        $dynamicShiftContext = null;
+        if ($isDynamicShift) {
+            try {
+                $dynamicShiftContext = $this->attendanceService->resolveShiftContextForClockIn($user, $today);
+            } catch (ValidationException) {
+                $dynamicShiftContext = null;
+            }
+        }
+
+        $activeShift = $todayAttendance?->shift
+            ?? ($isDynamicShift ? ($dynamicShiftContext['shift'] ?? null) : $todaySchedule?->shift);
+
+        $shiftOptions = $isDynamicShift
+            ? $this->attendanceService->getDynamicShiftOptionsForMoment($today, $activeShift?->id)
+            : [];
 
         $monthlyAttendances = $user->attendances()
             ->betweenDates($today->startOfMonth(), $today->endOfMonth())
@@ -52,6 +75,9 @@ class DashboardController extends Controller
             'user' => $user,
             'today' => $today,
             'todaySchedule' => $todaySchedule,
+            'isDynamicShift' => $isDynamicShift,
+            'activeShift' => $activeShift,
+            'shiftOptions' => $shiftOptions,
             'openAttendance' => $openAttendance,
             'todayAttendance' => $todayAttendance,
             'monthlySummary' => [

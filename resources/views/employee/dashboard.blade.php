@@ -23,6 +23,11 @@
                             Tim Lapangan (Lokasi Fleksibel)
                         </span>
                         @endif
+                        @if ($isDynamicShift)
+                        <span class="inline-flex items-center rounded-lg bg-accent px-3 py-1 text-xs font-bold text-primary-dark">
+                            Rotasi Dinamis (3 Shift)
+                        </span>
+                        @endif
                     </div>
 
                     <div>
@@ -42,25 +47,55 @@
                     </div>
                 </div>
 
-                <div class="w-full lg:w-[340px] rounded-2xl bg-primary-dark/45 border border-white/15 p-4 space-y-3.5">
+                <div class="w-full lg:w-[360px] rounded-2xl bg-primary-dark/45 border border-white/15 p-4 space-y-3.5">
                     <div class="flex items-start justify-between gap-3">
                         <div>
-                            <p class="text-xs font-semibold text-white/80">Shift Hari Ini</p>
-                            @if ($todaySchedule?->shift)
+                            <p class="text-xs font-semibold text-white/80">
+                                @if ($todayAttendance?->shift)
+                                    Shift Aktif Tercatat
+                                @elseif ($isDynamicShift)
+                                    Rekomendasi Shift Saat Ini
+                                @else
+                                    Shift Hari Ini
+                                @endif
+                            </p>
+                            @if ($activeShift)
                             <p class="text-sm font-bold text-white mt-0.5">
-                                {{ $todaySchedule->shift->name }} ({{ $todaySchedule->shift->formattedTimeRange() }})
+                                {{ $activeShift->name }} ({{ $activeShift->formattedTimeRange() }})
                             </p>
                             @else
                             <p class="text-sm font-semibold text-white mt-0.5">Belum ada jadwal shift</p>
                             @endif
                         </div>
 
-                        @if ($todaySchedule?->shift?->is_overnight)
-                        <span class="rounded-lg bg-accent px-2.5 py-0.5 text-[11px] font-bold text-primary-dark">
+                        @if ($activeShift?->isOvernightShift())
+                        <span class="rounded-lg bg-accent px-2.5 py-0.5 text-[11px] font-bold text-primary-dark shrink-0">
                             Lintas Hari
                         </span>
                         @endif
                     </div>
+
+                    @if ($isDynamicShift && count($shiftOptions) > 0)
+                    <div class="space-y-1.5">
+                        <p class="text-[11px] font-semibold text-white/80">Opsi Shift Divisi {{ $user->division }}</p>
+                        <div class="grid grid-cols-3 gap-1.5">
+                            @foreach ($shiftOptions as $option)
+                            <div @class([
+                                'rounded-xl px-2 py-1.5 text-center border transition',
+                                'bg-accent border-accent text-primary-dark font-bold' => $option['recommended'],
+                                'bg-white/10 border-white/15 text-white/90' => ! $option['recommended'],
+                            ])>
+                                <span class="block text-[11px] leading-tight">{{ $option['name'] }}</span>
+                                <span @class([
+                                    'block text-[10px] tabular-nums mt-0.5',
+                                    'text-primary-dark/85 font-semibold' => $option['recommended'],
+                                    'text-white/75' => ! $option['recommended'],
+                                ])>{{ str_replace(' (+1 hari)', '+1', $option['time_range']) }}</span>
+                            </div>
+                            @endforeach
+                        </div>
+                    </div>
+                    @endif
 
                     <div class="text-xs text-white/90 flex items-center gap-2">
                         <x-nav-icon name="map-pin" class="h-4 w-4 text-accent shrink-0" aria-hidden="true" />
@@ -151,6 +186,9 @@
                         <p class="text-xs text-ink-muted mt-0.5 tabular-nums">
                             Masuk {{ $record->clock_in_at?->format('H:i') ?? '--:--' }}
                             &middot; Pulang {{ $record->clock_out_at?->format('H:i') ?? ($record->is_missing_clock_out ? 'Tidak Absen Pulang' : '--:--') }}
+                            @if ($record->shift)
+                            &middot; Shift {{ $record->shift->name }}
+                            @endif
                             @if ($record->formattedWorkDuration())
                             &middot; {{ $record->formattedWorkDuration() }}
                             @endif

@@ -9,6 +9,9 @@
     'employeeName' => $user->name,
     'employeeCode' => $user->employee_code,
     'isFlexibleLocation' => (bool) $user->is_flexible_location,
+    'isDynamicShift' => (bool) ($isDynamicShift ?? false),
+    'shiftOptions' => $shiftOptions ?? [],
+    'selectedShiftId' => $shift?->id,
     'serverTimestampMs' => $now->timestamp * 1000,
     'clockInUrl' => $clockInRoute,
     'clockOutUrl' => $clockOutRoute,
@@ -33,7 +36,19 @@
                         <span class="rounded-lg bg-white/15 px-3 py-1 text-xs font-semibold">
                             Tanggal Kerja: {{ $workDate->translatedFormat('d M Y') }}
                         </span>
-                        @if ($shift?->is_overnight)
+                        @if ($isDynamicShift ?? false)
+                        <span class="rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold">
+                            Shift Dinamis
+                        </span>
+                        @endif
+                        @if ($isDynamicShift ?? false)
+                        <span
+                            x-show="mode === 'clock_in' ? selectedShift?.is_overnight : (lastResponseData ? lastResponseData.is_overnight : {{ ($shift?->isOvernightShift() ?? false) ? 'true' : 'false' }})"
+                            x-cloak
+                            class="rounded-lg bg-accent px-2.5 py-1 text-xs font-bold text-primary-dark">
+                            Shift Lintas Hari
+                        </span>
+                        @elseif ($shift?->isOvernightShift())
                         <span class="rounded-lg bg-accent px-2.5 py-1 text-xs font-bold text-primary-dark">
                             Shift Lintas Hari
                         </span>
@@ -156,6 +171,7 @@
                         <template x-if="lastResponseData">
                             <p class="text-xs text-primary-dark">
                                 Tercatat pukul <strong x-text="lastResponseData.clock_out_at || lastResponseData.clock_in_at"></strong> WIB
+                                <span x-show="lastResponseData.shift_name"> &middot; Shift: <strong x-text="lastResponseData.shift_name"></strong></span>
                                 <span x-show="lastResponseData.status_label"> &middot; Status: <strong x-text="lastResponseData.status_label"></strong></span>
                                 <span x-show="lastResponseData.work_duration"> &middot; Durasi: <strong x-text="lastResponseData.work_duration"></strong></span>
                             </p>
@@ -205,21 +221,40 @@
 
         <div class="lg:col-span-5 space-y-5">
             <div class="rounded-2xl bg-surface p-5 shadow-card border border-border">
-                <h2 class="text-sm font-bold text-primary-dark">Jadwal Shift &amp; Sesi</h2>
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-sm font-bold text-primary-dark">Jadwal Shift &amp; Sesi</h2>
+                    @if ($isDynamicShift ?? false)
+                    <span class="rounded-lg bg-accent-soft px-2.5 py-0.5 text-[11px] font-bold text-accent-strong">
+                        Rotasi NOC, Admin &amp; Helpdesk
+                    </span>
+                    @endif
+                </div>
 
                 @if ($shift)
                 <div class="mt-3.5 grid grid-cols-2 gap-3 text-xs">
                     <div class="rounded-xl bg-surface-muted p-3">
                         <span class="block text-xs text-ink-muted">Nama Shift</span>
-                        <span class="mt-0.5 block font-bold text-primary-dark">{{ $shift->name }}</span>
+                        <span
+                            class="mt-0.5 block font-bold text-primary-dark"
+                            x-text="(isDynamicShift && mode === 'clock_in' && selectedShift) ? selectedShift.name : (lastResponseData?.shift_name || @js($shift->name))">
+                            {{ $shift->name }}
+                        </span>
                     </div>
                     <div class="rounded-xl bg-surface-muted p-3">
                         <span class="block text-xs text-ink-muted">Jam Kerja</span>
-                        <span class="mt-0.5 block font-bold text-primary-dark tabular-nums">{{ $shift->formattedTimeRange() }}</span>
+                        <span
+                            class="mt-0.5 block font-bold text-primary-dark tabular-nums"
+                            x-text="(isDynamicShift && mode === 'clock_in' && selectedShift) ? selectedShift.time_range : (lastResponseData?.shift_range || @js($shift->formattedTimeRange()))">
+                            {{ $shift->formattedTimeRange() }}
+                        </span>
                     </div>
                     <div class="rounded-xl bg-surface-muted p-3">
                         <span class="block text-xs text-ink-muted">Toleransi Telat</span>
-                        <span class="mt-0.5 block font-bold text-primary-dark">{{ $shift->late_tolerance_minutes }} menit</span>
+                        <span
+                            class="mt-0.5 block font-bold text-primary-dark"
+                            x-text="((isDynamicShift && mode === 'clock_in' && selectedShift) ? selectedShift.late_tolerance_minutes : {{ $shift->late_tolerance_minutes }}) + ' menit'">
+                            {{ $shift->late_tolerance_minutes }} menit
+                        </span>
                     </div>
                     <div class="rounded-xl bg-surface-muted p-3">
                         <span class="block text-xs text-ink-muted">Mode Lokasi</span>
@@ -230,6 +265,56 @@
                 </div>
                 @else
                 <p class="mt-2 text-xs font-semibold text-danger">Belum ada konfigurasi shift kerja. Hubungi HRD.</p>
+                @endif
+
+                @if (($isDynamicShift ?? false) && $mode === 'clock_in' && count($shiftOptions ?? []) > 0)
+                <div x-show="mode === 'clock_in'" class="mt-4 pt-4 border-t border-border space-y-2.5">
+                    <div>
+                        <p class="text-xs font-bold text-primary-dark">Pilih Shift Masuk (Otomatis / Manual)</p>
+                        <p class="text-[11px] text-ink-muted mt-0.5">
+                            Sistem mendeteksi shift paling sesuai secara otomatis, atau pilih shift yang rentangnya masih valid saat ini.
+                        </p>
+                    </div>
+                    <div class="space-y-2" role="radiogroup" aria-label="Pilihan Shift Kerja Divisi NOC, Admin, dan Helpdesk">
+                        <template x-for="option in shiftOptions" :key="option.id">
+                            <button
+                                type="button"
+                                role="radio"
+                                :aria-checked="(Number(selectedShiftId) === Number(option.id)).toString()"
+                                :disabled="!option.within_window"
+                                @click="selectShift(option)"
+                                :class="Number(selectedShiftId) === Number(option.id)
+                                    ? 'border-primary bg-primary-soft text-primary-dark ring-1 ring-primary'
+                                    : (option.within_window
+                                        ? 'border-border bg-surface-muted text-primary-dark hover:bg-primary-soft/60 cursor-pointer'
+                                        : 'border-border bg-surface-subtle text-ink-muted opacity-60 cursor-not-allowed')"
+                                class="w-full min-h-[48px] rounded-xl border px-3.5 py-2.5 text-left transition flex items-center justify-between gap-2">
+                                <div class="min-w-0">
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <span class="text-xs font-bold" x-text="'Shift ' + option.name"></span>
+                                        <span
+                                            x-show="option.recommended"
+                                            class="rounded-md bg-accent px-2 py-0.5 text-[10px] font-bold text-primary-dark">
+                                            Otomatis
+                                        </span>
+                                        <span
+                                            x-show="option.is_overnight"
+                                            class="rounded-md bg-primary px-2 py-0.5 text-[10px] font-bold text-white">
+                                            Lintas Hari
+                                        </span>
+                                    </div>
+                                    <p class="text-[11px] text-ink-muted tabular-nums mt-0.5" x-text="option.time_range"></p>
+                                </div>
+                                <span
+                                    class="text-[11px] font-bold shrink-0"
+                                    :class="Number(selectedShiftId) === Number(option.id)
+                                        ? 'text-accent-strong'
+                                        : (option.within_window ? 'text-success' : 'text-ink-subtle')"
+                                    x-text="Number(selectedShiftId) === Number(option.id) ? 'Dipilih' : (option.within_window ? 'Tersedia' : 'Di luar jam')"></span>
+                            </button>
+                        </template>
+                    </div>
+                </div>
                 @endif
 
                 @if ($activeAttendance && $activeAttendance->clock_in_at)
