@@ -2,7 +2,7 @@ import { formatWibDateTime, formatWibLongDate, formatWibTime } from './wib-clock
 
 const EARTH_RADIUS_METERS = 6371000;
 const MAX_GPS_ACCURACY_METERS = 100;
-const TARGET_MAX_WEBP_BYTES = 120 * 1024;
+const TARGET_MAX_WEBP_BYTES = 140 * 1024;
 
 function toRad(degrees) {
     return (degrees * Math.PI) / 180;
@@ -29,29 +29,61 @@ function canvasToBlob(canvas, mimeType, quality) {
     });
 }
 
+function loadImageSafe(url) {
+    if (!url) {
+        return Promise.resolve(null);
+    }
+
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => resolve(img.naturalWidth > 0 ? img : null);
+        img.onerror = () => resolve(null);
+        img.src = url;
+    });
+}
+
+function drawRoundedRectPath(ctx, x, y, width, height, radius) {
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(x, y, width, height, radius);
+    } else {
+        ctx.rect(x, y, width, height);
+    }
+}
+
 function register(Alpine) {
     Alpine.data('attendanceCapture', (config) => ({
-        mode: config.mode,
-        initialMode: config.mode,
+        sessionState: config.mode,
+        selectedAction: null,
         hasOpenSession: Boolean(config.hasOpenSession),
         clockInCount: Number(config.clockInCount) || 0,
-        isReclockInMode: false,
         employeeName: config.employeeName,
         employeeCode: config.employeeCode,
+        employeeDivision: config.employeeDivision || '',
         isFlexibleLocation: Boolean(config.isFlexibleLocation),
         isDynamicShift: Boolean(config.isDynamicShift),
         shiftOptions: Array.isArray(config.shiftOptions) ? config.shiftOptions : [],
         selectedShiftId: config.selectedShiftId ? Number(config.selectedShiftId) : null,
+        activeShiftName: config.activeShiftName || null,
+        activeShiftRange: config.activeShiftRange || null,
         minClockOutTimestampMs: config.minClockOutTimestampMs ? Number(config.minClockOutTimestampMs) : null,
         minClockOutLabel: config.minClockOutLabel || null,
         office: config.office,
         clockInUrl: config.clockInUrl,
         clockOutUrl: config.clockOutUrl,
         csrfToken: config.csrfToken,
+        brandLogoUrl: config.brandLogoUrl || null,
+        brandLogoFallbackUrl: config.brandLogoFallbackUrl || null,
+        brandLogoImage: null,
 
         serverMs: Number(config.serverTimestampMs) || Date.now(),
         clockTimer: null,
 
+        cameraOpen: false,
+        facingMode: 'user',
+        hasMultipleCameras: false,
+        switchingCamera: false,
         stream: null,
         cameraStatus: 'idle',
         cameraError: null,
@@ -76,22 +108,54 @@ function register(Alpine) {
                 this.serverMs += 1000;
             }, 1000);
 
-            if (this.mode !== 'completed') {
-                this.startCamera();
-                this.refreshLocation();
-            }
+            // Start GPS lookup and preload brand logo without requesting camera permission until user picks an action.
+            this.refreshLocation();
+            this.preloadBrandLogo();
+            this.detectCameraDevices();
 
-            window.addEventListener('beforeunload', () => this.stopCamera());
+            const cleanup = () => this.stopCamera();
+            window.addEventListener('beforeunload', cleanup);
+            window.addEventListener('pagehide', cleanup);
         },
 
         destroy() {
             if (this.clockTimer) {
                 window.clearInterval(this.clockTimer);
             }
-            this.stopCamera();
+            this.closeCamera();
             if (this.lastPhotoPreviewUrl) {
                 URL.revokeObjectURL(this.lastPhotoPreviewUrl);
             }
+        },
+
+        async preloadBrandLogo() {
+            let img = await loadImageSafe(this.brandLogoUrl);
+            if (!img && this.brandLogoFallbackUrl) {
+                img = await loadImageSafe(this.brandLogoFallbackUrl);
+            }
+            this.brandLogoImage = img;
+        },
+
+        async detectCameraDevices() {
+            if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') {
+                return;
+            }
+
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const videoInputs = devices.filter((device) => device.kind === 'videoinput');
+                this.hasMultipleCameras = videoInputs.length > 1;
+            } catch {
+                this.hasMultipleCameras = false;
+            }
+        },
+
+        get mode() {
+            return this.selectedAction || this.sessionState;
+        },
+
+        get canSwitchCamera() {
+            return this.hasMultipleCameras || (typeof window !== 'undefined' && 'ontouchstart' in window);
         },
 
         get formattedServerTime() {
@@ -120,48 +184,16 @@ function register(Alpine) {
             );
         },
 
-        selectShift(option) {
-            if (!option || this.mode !== 'clock_in' || this.submitting) {
-                return;
-            }
-            this.selectedShiftId = Number(option.id);
-        },
-
-        enterReclockInMode() {
-            if (this.submitting) {
-                return;
-            }
-            this.isReclockInMode = true;
-            this.mode = 'clock_in';
-            this.submitError = null;
-            this.submitSuccess = null;
-
-            if (this.cameraStatus !== 'ready') {
-                this.startCamera();
-            }
-            if (this.gpsStatus !== 'ready') {
-                this.refreshLocation();
-            }
-        },
-
-        cancelReclockInMode() {
-            if (this.submitting) {
-                return;
-            }
-            this.isReclockInMode = false;
-            this.mode = this.hasOpenSession ? 'clock_out' : 'completed';
-            this.submitError = null;
-            if (this.mode === 'completed') {
-                this.stopCamera();
-            }
-        },
-
         get isBeforeMinClockOut() {
             return (
-                this.mode === 'clock_out' &&
+                this.hasOpenSession &&
                 this.minClockOutTimestampMs !== null &&
                 this.serverMs < this.minClockOutTimestampMs
             );
+        },
+
+        get canSelectClockOut() {
+            return this.hasOpenSession && !this.isBeforeMinClockOut;
         },
 
         get locationAllowed() {
@@ -171,17 +203,49 @@ function register(Alpine) {
             return this.withinRadius || this.isFlexibleLocation;
         },
 
+        get canOpenCamera() {
+            if (!this.selectedAction || this.submitting) {
+                return false;
+            }
+            if (this.selectedAction === 'clock_out' && !this.canSelectClockOut) {
+                return false;
+            }
+            return true;
+        },
+
         get canSubmit() {
+            if (!this.cameraOpen || !this.selectedAction || this.submitting) {
+                return false;
+            }
+            if (this.selectedAction === 'clock_out' && !this.canSelectClockOut) {
+                return false;
+            }
             return (
-                this.mode !== 'completed' &&
-                !this.submitting &&
-                !this.isBeforeMinClockOut &&
                 this.cameraStatus === 'ready' &&
                 this.gpsStatus === 'ready' &&
                 this.accuracy !== null &&
                 this.accuracy <= MAX_GPS_ACCURACY_METERS &&
                 this.locationAllowed
             );
+        },
+
+        get activeActionTitle() {
+            if (this.selectedAction === 'clock_out') {
+                return 'Absen Pulang (Clock-Out)';
+            }
+            return this.clockInCount > 0 ? 'Absen Masuk Ulang (Clock-In)' : 'Absen Masuk (Clock-In)';
+        },
+
+        get activeActionShiftLabel() {
+            if (this.selectedAction === 'clock_in' && this.isDynamicShift && this.selectedShift) {
+                return `Shift ${this.selectedShift.name} (${this.selectedShift.time_range})`;
+            }
+            if (this.activeShiftName) {
+                return this.activeShiftRange
+                    ? `Shift ${this.activeShiftName} (${this.activeShiftRange})`
+                    : `Shift ${this.activeShiftName}`;
+            }
+            return '';
         },
 
         get mapEmbedUrl() {
@@ -196,6 +260,71 @@ function register(Alpine) {
             return `https://www.openstreetmap.org/export/embed.html?bbox=${left}%2C${bottom}%2C${right}%2C${top}&layer=mapnik&marker=${this.latitude.toFixed(6)}%2C${this.longitude.toFixed(6)}`;
         },
 
+        chooseAction(action) {
+            if (this.submitting) {
+                return;
+            }
+            if (action === 'clock_out' && !this.canSelectClockOut) {
+                return;
+            }
+            this.selectedAction = action;
+            this.submitError = null;
+        },
+
+        selectShift(option) {
+            if (!option || this.submitting) {
+                return;
+            }
+            this.selectedShiftId = Number(option.id);
+        },
+
+        async openCameraForSelectedAction() {
+            if (!this.canOpenCamera) {
+                return;
+            }
+
+            this.submitError = null;
+            this.cameraOpen = true;
+            document.body.style.overflow = 'hidden';
+
+            if (this.gpsStatus !== 'ready' && this.gpsStatus !== 'loading') {
+                this.refreshLocation();
+            }
+
+            await this.$nextTick();
+            await this.startCamera();
+        },
+
+        closeCamera() {
+            this.stopCamera();
+            this.cameraOpen = false;
+            this.cameraStatus = 'idle';
+            this.cameraError = null;
+            document.body.style.overflow = '';
+        },
+
+        async switchCamera() {
+            if (!this.cameraOpen || this.switchingCamera || this.submitting) {
+                return;
+            }
+
+            const previousFacing = this.facingMode;
+            const targetFacing = previousFacing === 'user' ? 'environment' : 'user';
+            this.switchingCamera = true;
+            this.facingMode = targetFacing;
+
+            const started = await this.startCamera();
+            if (!started) {
+                this.facingMode = previousFacing;
+                await this.startCamera();
+                this.submitError = 'Perangkat ini hanya mendukung satu kamera atau kamera tujuan tidak tersedia.';
+            } else {
+                this.submitError = null;
+            }
+
+            this.switchingCamera = false;
+        },
+
         async startCamera() {
             this.cameraStatus = 'loading';
             this.cameraError = null;
@@ -203,7 +332,7 @@ function register(Alpine) {
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                 this.cameraStatus = 'error';
                 this.cameraError = 'Browser atau koneksi Anda tidak mendukung akses kamera langsung. Buka melalui HTTPS atau localhost.';
-                return;
+                return false;
             }
 
             this.stopCamera();
@@ -212,20 +341,26 @@ function register(Alpine) {
                 try {
                     this.stream = await navigator.mediaDevices.getUserMedia({
                         video: {
-                            facingMode: 'user',
-                            width: { ideal: 960 },
-                            height: { ideal: 1280 },
+                            facingMode: { ideal: this.facingMode },
+                            width: { ideal: 1080 },
+                            height: { ideal: 1440 },
                         },
                         audio: false,
                     });
                 } catch {
                     this.stream = await navigator.mediaDevices.getUserMedia({
-                        video: { facingMode: 'user' },
+                        video: { facingMode: this.facingMode },
                         audio: false,
                     });
                 }
 
+                await this.detectCameraDevices();
                 await this.$nextTick();
+
+                if (!this.cameraOpen) {
+                    this.stopCamera();
+                    return false;
+                }
 
                 if (this.$refs.videoEl) {
                     this.$refs.videoEl.setAttribute('playsinline', 'true');
@@ -235,15 +370,17 @@ function register(Alpine) {
                 }
 
                 this.cameraStatus = 'ready';
+                return true;
             } catch (err) {
                 this.cameraStatus = 'error';
                 if (err?.name === 'NotAllowedError') {
-                    this.cameraError = 'Izin kamera ditolak. Aktifkan izin kamera depan di pengaturan browser lalu tekan Coba Aktifkan Kamera Lagi.';
-                } else if (err?.name === 'NotFoundError') {
-                    this.cameraError = 'Kamera depan tidak ditemukan pada perangkat ini.';
+                    this.cameraError = 'Izin kamera ditolak. Aktifkan izin kamera di pengaturan browser lalu tekan Coba Aktifkan Lagi.';
+                } else if (err?.name === 'NotFoundError' || err?.name === 'OverconstrainedError') {
+                    this.cameraError = 'Kamera yang dipilih tidak ditemukan pada perangkat ini.';
                 } else {
-                    this.cameraError = 'Gagal mengaktifkan kamera depan. Tutup aplikasi lain yang sedang memakai kamera lalu muat ulang.';
+                    this.cameraError = 'Gagal mengaktifkan kamera. Tutup aplikasi lain yang sedang memakai kamera lalu coba lagi.';
                 }
+                return false;
             }
         },
 
@@ -251,6 +388,9 @@ function register(Alpine) {
             if (this.stream) {
                 this.stream.getTracks().forEach((track) => track.stop());
                 this.stream = null;
+            }
+            if (this.$refs?.videoEl) {
+                this.$refs.videoEl.srcObject = null;
             }
         },
 
@@ -309,12 +449,99 @@ function register(Alpine) {
             );
         },
 
+        drawMiniMapStamp(ctx, x, y, size, distanceLabel, logoImg) {
+            ctx.save();
+
+            drawRoundedRectPath(ctx, x, y, size, size, 10);
+            ctx.fillStyle = 'rgba(22, 29, 46, 0.92)';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(245, 177, 149, 0.7)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            // Subtle map grid lines inside the mini location stamp box.
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+            ctx.lineWidth = 1;
+            const step = size / 4;
+            for (let i = 1; i < 4; i++) {
+                ctx.beginPath();
+                ctx.moveTo(x + step * i, y + 4);
+                ctx.lineTo(x + step * i, y + size - 4);
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(x + 4, y + step * i);
+                ctx.lineTo(x + size - 4, y + step * i);
+                ctx.stroke();
+            }
+
+            // Geofence radar circle and pin indicator.
+            const centerX = x + size / 2;
+            const centerY = y + size * 0.42;
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, size * 0.23, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(245, 177, 149, 0.2)';
+            ctx.fill();
+            ctx.strokeStyle = '#F5B195';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, Math.max(3, size * 0.065), 0, Math.PI * 2);
+            ctx.fillStyle = '#F5B195';
+            ctx.fill();
+
+            // Compact white brand pill inside bottom of the map stamp.
+            const pillH = Math.max(18, Math.round(size * 0.25));
+            const pillW = size - 10;
+            const pillX = x + 5;
+            const pillY = y + size - pillH - 5;
+
+            drawRoundedRectPath(ctx, pillX, pillY, pillW, pillH, 5);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+            ctx.fill();
+
+            if (logoImg && logoImg.naturalWidth > 0 && logoImg.naturalHeight > 0) {
+                const maxLogoW = pillW - 10;
+                const maxLogoH = pillH - 4;
+                const ratio = Math.min(maxLogoW / logoImg.naturalWidth, maxLogoH / logoImg.naturalHeight);
+                const drawW = Math.round(logoImg.naturalWidth * ratio);
+                const drawH = Math.round(logoImg.naturalHeight * ratio);
+                ctx.drawImage(
+                    logoImg,
+                    pillX + Math.round((pillW - drawW) / 2),
+                    pillY + Math.round((pillH - drawH) / 2),
+                    drawW,
+                    drawH
+                );
+            } else {
+                ctx.font = `700 ${Math.max(8, Math.round(size * 0.11))}px "Plus Jakarta Sans", system-ui, sans-serif`;
+                ctx.fillStyle = '#2D3652';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('GayuhNet', pillX + pillW / 2, pillY + pillH / 2);
+            }
+
+            // Distance tag above the brand pill.
+            ctx.font = `700 ${Math.max(8, Math.round(size * 0.1))}px "Plus Jakarta Sans", system-ui, sans-serif`;
+            ctx.fillStyle = '#FFFFFF';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.fillText(distanceLabel, x + size / 2, pillY - 3);
+
+            ctx.restore();
+        },
+
         async renderWatermarkedPhoto() {
             const video = this.$refs.videoEl;
             const canvas = this.$refs.canvasEl;
 
             if (!video || !canvas || video.readyState < 2) {
                 throw new Error('Kamera belum siap menangkap gambar. Tunggu sebentar lalu coba lagi.');
+            }
+
+            if (!this.brandLogoImage && (this.brandLogoUrl || this.brandLogoFallbackUrl)) {
+                await this.preloadBrandLogo();
             }
 
             const rawW = video.videoWidth || 640;
@@ -332,59 +559,95 @@ function register(Alpine) {
                 throw new Error('Canvas 2D tidak tersedia pada browser ini.');
             }
 
-            // Mirror only the camera frame so watermark text remains readable.
+            // Mirror only front-camera frames so rear-camera text and all watermarks stay readable.
             ctx.save();
-            ctx.translate(width, 0);
-            ctx.scale(-1, 1);
+            if (this.facingMode === 'user') {
+                ctx.translate(width, 0);
+                ctx.scale(-1, 1);
+            }
             ctx.drawImage(video, 0, 0, width, height);
             ctx.restore();
 
             const padding = Math.round(width * 0.032);
             const lineHeight = Math.max(17, Math.round(width * 0.033));
-            const panelHeight = Math.round(lineHeight * 4.5 + padding * 1.4);
+            const panelHeight = Math.round(lineHeight * 4.9 + padding * 1.4);
             const panelY = height - panelHeight;
 
-            const gradient = ctx.createLinearGradient(0, panelY - 24, 0, height);
-            gradient.addColorStop(0, 'rgba(37, 44, 66, 0)');
-            gradient.addColorStop(0.22, 'rgba(37, 44, 66, 0.82)');
-            gradient.addColorStop(1, 'rgba(37, 44, 66, 0.94)');
+            // Top-left crisp white brand pill with GayuhNet logo.
+            if (this.brandLogoImage && this.brandLogoImage.naturalWidth > 0) {
+                const maxLogoW = Math.max(66, Math.min(118, Math.round(width * 0.2)));
+                const maxLogoH = Math.max(26, Math.round(maxLogoW * 0.55));
+                const ratio = Math.min(
+                    maxLogoW / this.brandLogoImage.naturalWidth,
+                    maxLogoH / this.brandLogoImage.naturalHeight
+                );
+                const drawW = Math.round(this.brandLogoImage.naturalWidth * ratio);
+                const drawH = Math.round(this.brandLogoImage.naturalHeight * ratio);
+                const pillPadX = 10;
+                const pillPadY = 6;
+                const pillW = drawW + pillPadX * 2;
+                const pillH = drawH + pillPadY * 2;
+
+                drawRoundedRectPath(ctx, padding, padding, pillW, pillH, 10);
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(45, 54, 82, 0.22)';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                ctx.drawImage(this.brandLogoImage, padding + pillPadX, padding + pillPadY, drawW, drawH);
+            }
+
+            // Bottom dark slate gradient stamp panel.
+            const gradient = ctx.createLinearGradient(0, panelY - 26, 0, height);
+            gradient.addColorStop(0, 'rgba(22, 29, 46, 0)');
+            gradient.addColorStop(0.22, 'rgba(22, 29, 46, 0.84)');
+            gradient.addColorStop(1, 'rgba(22, 29, 46, 0.96)');
             ctx.fillStyle = gradient;
-            ctx.fillRect(0, panelY - 24, width, panelHeight + 24);
+            ctx.fillRect(0, panelY - 26, width, panelHeight + 26);
 
             ctx.fillStyle = '#F5B195';
             ctx.fillRect(padding, panelY + 4, Math.round(width * 0.14), 3);
 
-            const fontSizeTitle = Math.max(13, Math.round(width * 0.028));
-            const fontSizeBody = Math.max(11, Math.round(width * 0.023));
-            const actionLabel = this.mode === 'clock_in' ? 'CLOCK-IN' : 'CLOCK-OUT';
+            const mapSize = Math.max(76, Math.min(104, Math.round(panelHeight - padding * 1.1)));
+            const mapX = width - padding - mapSize;
+            const mapY = height - padding - mapSize;
+            const distanceBadge = this.distanceMeters !== null ? `${this.distanceMeters}m` : 'GPS OK';
 
+            this.drawMiniMapStamp(ctx, mapX, mapY, mapSize, distanceBadge, this.brandLogoImage);
+
+            const textMaxWidth = Math.max(160, mapX - padding * 2);
+            const fontSizeTitle = Math.max(13, Math.round(width * 0.027));
+            const fontSizeBody = Math.max(11, Math.round(width * 0.022));
+            const actionLabel = this.selectedAction === 'clock_out' ? 'CLOCK-OUT' : 'CLOCK-IN';
+
+            ctx.textAlign = 'left';
             ctx.textBaseline = 'top';
 
             let cursorY = panelY + 14;
-            ctx.font = `700 ${fontSizeTitle}px "Plus Jakarta Sans", system-ui, sans-serif`;
-            ctx.fillStyle = '#FFFFFF';
-            ctx.fillText(`${this.employeeName} (${this.employeeCode})`, padding, cursorY);
-
             ctx.font = `700 ${Math.max(10, fontSizeBody - 1)}px "Plus Jakarta Sans", system-ui, sans-serif`;
             const badgeTextWidth = ctx.measureText(actionLabel).width;
-            const badgeW = badgeTextWidth + 16;
-            const badgeH = fontSizeBody + 8;
-            const badgeX = width - padding - badgeW;
+            const badgeW = badgeTextWidth + 14;
+            const badgeH = fontSizeBody + 6;
+            drawRoundedRectPath(ctx, padding, cursorY, badgeW, badgeH, 6);
             ctx.fillStyle = '#F5B195';
-            ctx.beginPath();
-            if (typeof ctx.roundRect === 'function') {
-                ctx.roundRect(badgeX, cursorY - 2, badgeW, badgeH, 6);
-            } else {
-                ctx.rect(badgeX, cursorY - 2, badgeW, badgeH);
-            }
             ctx.fill();
-            ctx.fillStyle = '#2D3652';
-            ctx.fillText(actionLabel, badgeX + 8, cursorY + 2);
+            ctx.fillStyle = '#181F30';
+            ctx.fillText(actionLabel, padding + 7, cursorY + 3);
 
-            cursorY += lineHeight + 2;
+            ctx.font = `700 ${fontSizeTitle}px "Plus Jakarta Sans", system-ui, sans-serif`;
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillText(
+                `${this.employeeName} (${this.employeeCode})`,
+                padding + badgeW + 8,
+                cursorY,
+                Math.max(100, textMaxWidth - badgeW - 8)
+            );
+
+            cursorY += lineHeight + 4;
             ctx.font = `600 ${fontSizeBody}px "Plus Jakarta Sans", system-ui, sans-serif`;
             ctx.fillStyle = '#F5B195';
-            ctx.fillText(formatWibDateTime(this.serverMs), padding, cursorY);
+            ctx.fillText(formatWibDateTime(this.serverMs), padding, cursorY, textMaxWidth);
 
             cursorY += lineHeight;
             ctx.font = `500 ${fontSizeBody}px "Plus Jakarta Sans", system-ui, sans-serif`;
@@ -392,21 +655,22 @@ function register(Alpine) {
             ctx.fillText(
                 `GPS: ${this.latitude.toFixed(6)}, ${this.longitude.toFixed(6)} (±${this.accuracy}m)`,
                 padding,
-                cursorY
+                cursorY,
+                textMaxWidth
             );
 
             cursorY += lineHeight;
             const officeLabel = this.office
                 ? `${this.office.name} • Jarak ${this.distanceMeters ?? 0}m`
                 : 'Lokasi Kantor';
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-            ctx.fillText(officeLabel, padding, cursorY);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
+            ctx.fillText(officeLabel, padding, cursorY, textMaxWidth);
 
             // Prefer WebP on supporting browsers, falling back cleanly to JPEG (Safari/iOS WebKit) or PNG.
-            let blob = await canvasToBlob(canvas, 'image/webp', 0.75);
+            let blob = await canvasToBlob(canvas, 'image/webp', 0.78);
             if (blob && blob.type === 'image/webp') {
                 if (blob.size > TARGET_MAX_WEBP_BYTES) {
-                    const compressed = await canvasToBlob(canvas, 'image/webp', 0.62);
+                    const compressed = await canvasToBlob(canvas, 'image/webp', 0.65);
                     if (compressed && compressed.type === 'image/webp') {
                         blob = compressed;
                     }
@@ -415,10 +679,10 @@ function register(Alpine) {
                 return { blob, extension: 'webp', formatLabel: 'WebP' };
             }
 
-            blob = await canvasToBlob(canvas, 'image/jpeg', 0.82);
+            blob = await canvasToBlob(canvas, 'image/jpeg', 0.84);
             if (blob && blob.type === 'image/jpeg') {
                 if (blob.size > TARGET_MAX_WEBP_BYTES) {
-                    const compressed = await canvasToBlob(canvas, 'image/jpeg', 0.68);
+                    const compressed = await canvasToBlob(canvas, 'image/jpeg', 0.7);
                     if (compressed && compressed.type === 'image/jpeg') {
                         blob = compressed;
                     }
@@ -440,6 +704,7 @@ function register(Alpine) {
                 return;
             }
 
+            const action = this.selectedAction;
             this.submitting = true;
             this.submitError = null;
             this.submitSuccess = null;
@@ -458,12 +723,13 @@ function register(Alpine) {
                 formData.append('latitude', String(this.latitude));
                 formData.append('longitude', String(this.longitude));
                 formData.append('accuracy', String(this.accuracy));
-                formData.append('photo', captured.blob, `selfie-${this.mode}.${captured.extension}`);
-                if (this.mode === 'clock_in' && this.isDynamicShift && this.selectedShiftId) {
+                formData.append('client_stamped', '1');
+                formData.append('photo', captured.blob, `selfie-${action}.${captured.extension}`);
+                if (action === 'clock_in' && this.isDynamicShift && this.selectedShiftId) {
                     formData.append('shift_id', String(this.selectedShiftId));
                 }
 
-                const endpoint = this.mode === 'clock_in' ? this.clockInUrl : this.clockOutUrl;
+                const endpoint = action === 'clock_in' ? this.clockInUrl : this.clockOutUrl;
 
                 const response = await fetch(endpoint, {
                     method: 'POST',
@@ -488,15 +754,20 @@ function register(Alpine) {
                 this.submitSuccess = payload.message || 'Absensi berhasil dicatat.';
                 this.lastResponseData = payload.data || null;
 
-                if (this.mode === 'clock_in') {
+                if (action === 'clock_in') {
                     this.hasOpenSession = true;
-                    this.isReclockInMode = false;
-                    this.mode = 'clock_out';
+                    this.sessionState = 'clock_out';
                     if (payload?.data?.clock_in_count) {
                         this.clockInCount = Number(payload.data.clock_in_count);
                     }
                     if (payload?.data?.shift_id) {
                         this.selectedShiftId = Number(payload.data.shift_id);
+                    }
+                    if (payload?.data?.shift_name) {
+                        this.activeShiftName = payload.data.shift_name;
+                    }
+                    if (payload?.data?.shift_range) {
+                        this.activeShiftRange = payload.data.shift_range;
                     }
                     if (payload?.data?.min_clock_out_timestamp_ms) {
                         this.minClockOutTimestampMs = Number(payload.data.min_clock_out_timestamp_ms);
@@ -504,10 +775,13 @@ function register(Alpine) {
                     }
                 } else {
                     this.hasOpenSession = false;
-                    this.isReclockInMode = false;
-                    this.mode = 'completed';
-                    this.stopCamera();
+                    this.sessionState = 'completed';
+                    this.minClockOutTimestampMs = null;
+                    this.minClockOutLabel = null;
                 }
+
+                this.selectedAction = null;
+                this.closeCamera();
             } catch (err) {
                 this.submitError = err?.message || 'Terjadi kendala saat mengambil foto atau menghubungi server.';
             } finally {

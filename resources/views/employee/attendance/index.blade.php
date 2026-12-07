@@ -5,34 +5,41 @@
 
     @php
     $captureConfig = [
-    'mode' => $mode,
-    'hasOpenSession' => (bool) ($hasOpenSession ?? false),
-    'clockInCount' => (int) ($clockInCount ?? 0),
-    'employeeName' => $user->name,
-    'employeeCode' => $user->employee_code,
-    'isFlexibleLocation' => (bool) $user->is_flexible_location,
-    'isDynamicShift' => (bool) ($isDynamicShift ?? false),
-    'shiftOptions' => $shiftOptions ?? [],
-    'selectedShiftId' => $shift?->id,
-    'minClockOutTimestampMs' => $minClockOutTimestampMs ?? null,
-    'minClockOutLabel' => $minClockOutLabel ?? null,
-    'serverTimestampMs' => $now->timestamp * 1000,
-    'clockInUrl' => $clockInRoute,
-    'clockOutUrl' => $clockOutRoute,
-    'csrfToken' => csrf_token(),
-    'office' => $office ? [
-    'name' => $office->name,
-    'address' => $office->address,
-    'latitude' => (float) $office->latitude,
-    'longitude' => (float) $office->longitude,
-    'radiusMeters' => (int) $office->radius_meters,
-    ] : null,
+        'mode' => $mode,
+        'hasOpenSession' => (bool) ($hasOpenSession ?? false),
+        'clockInCount' => (int) ($clockInCount ?? 0),
+        'employeeName' => $user->name,
+        'employeeCode' => $user->employee_code,
+        'employeeDivision' => $user->division,
+        'isFlexibleLocation' => (bool) $user->is_flexible_location,
+        'isDynamicShift' => (bool) ($isDynamicShift ?? false),
+        'shiftOptions' => $shiftOptions ?? [],
+        'selectedShiftId' => $shift?->id,
+        'activeShiftName' => $shift?->name,
+        'activeShiftRange' => $shift?->formattedTimeRange(),
+        'minClockOutTimestampMs' => $minClockOutTimestampMs ?? null,
+        'minClockOutLabel' => $minClockOutLabel ?? null,
+        'serverTimestampMs' => $now->timestamp * 1000,
+        'clockInUrl' => $clockInRoute,
+        'clockOutUrl' => $clockOutRoute,
+        'csrfToken' => csrf_token(),
+        'brandLogoUrl' => $brandLogoUrl ?? asset('images/logo-gayuh.png'),
+        'brandLogoFallbackUrl' => $brandLogoFallbackUrl ?? asset('images/logo-gayuh.webp'),
+        'office' => $office ? [
+            'name' => $office->name,
+            'address' => $office->address,
+            'latitude' => (float) $office->latitude,
+            'longitude' => (float) $office->longitude,
+            'radiusMeters' => (int) $office->radius_meters,
+        ] : null,
     ];
     @endphp
 
     <div
         x-data="attendanceCapture(@js($captureConfig))"
-        class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        @keydown.escape.window="if (cameraOpen) closeCamera()"
+        class="grid grid-cols-1 lg:grid-cols-12 gap-6"
+    >
         <div class="lg:col-span-7 space-y-5">
             <div class="rounded-2xl bg-primary p-5 text-white border border-primary-dark/20 flex flex-wrap items-center justify-between gap-4">
                 <div>
@@ -41,21 +48,22 @@
                             Tanggal Kerja: {{ $workDate->translatedFormat('d M Y') }}
                         </span>
                         @if ($isDynamicShift ?? false)
-                        <span class="rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold">
-                            Shift Dinamis
-                        </span>
+                            <span class="rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold">
+                                Shift Dinamis
+                            </span>
                         @endif
                         @if ($isDynamicShift ?? false)
-                        <span
-                            x-show="mode === 'clock_in' ? selectedShift?.is_overnight : (lastResponseData ? lastResponseData.is_overnight : {{ ($shift?->isOvernightShift() ?? false) ? 'true' : 'false' }})"
-                            x-cloak
-                            class="rounded-lg bg-accent px-2.5 py-1 text-xs font-bold text-primary-dark">
-                            Shift Lintas Hari
-                        </span>
+                            <span
+                                x-show="(selectedAction === 'clock_in' || !hasOpenSession) ? selectedShift?.is_overnight : (lastResponseData ? lastResponseData.is_overnight : {{ ($shift?->isOvernightShift() ?? false) ? 'true' : 'false' }})"
+                                x-cloak
+                                class="rounded-lg bg-accent px-2.5 py-1 text-xs font-bold text-primary-dark"
+                            >
+                                Shift Lintas Hari
+                            </span>
                         @elseif ($shift?->isOvernightShift())
-                        <span class="rounded-lg bg-accent px-2.5 py-1 text-xs font-bold text-primary-dark">
-                            Shift Lintas Hari
-                        </span>
+                            <span class="rounded-lg bg-accent px-2.5 py-1 text-xs font-bold text-primary-dark">
+                                Shift Lintas Hari
+                            </span>
                         @endif
                     </div>
                     <p class="mt-2 text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-accent" x-text="formattedServerTime">
@@ -71,12 +79,14 @@
                         <span class="block text-xs font-semibold text-white/80">Status Sesi</span>
                         <span
                             class="mt-1 inline-flex items-center rounded-xl bg-white/15 px-3.5 py-1.5 text-xs font-bold"
-                            x-text="mode === 'clock_in' ? 'Menunggu Absen Masuk' : (mode === 'clock_out' ? 'Sedang Bekerja (Siap Pulang)' : 'Absensi Selesai')"></span>
+                            x-text="sessionState === 'clock_in' ? 'Menunggu Absen Masuk' : (sessionState === 'clock_out' ? 'Sedang Bekerja (Sesi Aktif)' : 'Absensi Selesai')"
+                        ></span>
                     </div>
                     <div>
                         <a
                             href="{{ $historyRoute }}"
-                            class="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-white/12 hover:bg-white/20 px-3.5 py-2 text-xs font-bold text-white transition">
+                            class="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-white/12 hover:bg-white/20 px-3.5 py-2 text-xs font-bold text-white transition"
+                        >
                             <x-nav-icon name="history" class="h-4 w-4 text-accent" aria-hidden="true" />
                             <span>Riwayat Absensi Saya</span>
                         </a>
@@ -84,173 +94,148 @@
                 </div>
             </div>
 
-            <div class="rounded-2xl bg-surface p-5 border border-border">
-                <div class="flex items-center justify-between gap-3 mb-4">
+            <div class="rounded-2xl bg-surface p-5 border border-border space-y-4">
+                <div class="flex flex-wrap items-start justify-between gap-3">
                     <div>
                         <h2 class="text-base font-bold text-primary-dark">Kamera Selfie Langsung</h2>
-                        <p class="text-xs text-ink-muted mt-0.5">Foto diambil langsung dari kamera depan dan diberi watermark otomatis.</p>
+                        <p class="text-xs text-ink-muted mt-0.5">
+                            Pilih <strong>Absen Masuk</strong> atau <strong>Absen Pulang</strong> terlebih dahulu. Kamera layar penuh hanya aktif saat Anda siap mengambil foto.
+                        </p>
                     </div>
-                    <button
-                        type="button"
-                        x-show="mode !== 'completed'"
-                        @click="startCamera()"
-                        class="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-surface-muted hover:bg-primary-soft border border-border px-3.5 py-2 text-xs font-bold text-primary-dark transition cursor-pointer shrink-0">
-                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-                            <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-                            <path d="M21 3v5h-5" />
-                        </svg>
-                        <span>Muat Ulang</span>
-                    </button>
+                    <span class="inline-flex items-center gap-1.5 rounded-xl bg-surface-muted border border-border px-2.5 py-1.5 shrink-0">
+                        <img
+                            src="{{ $brandLogoUrl ?? asset('images/logo-gayuh.png') }}"
+                            alt="Logo GayuhNet"
+                            width="24"
+                            height="20"
+                            class="h-5 w-auto object-contain"
+                        >
+                        <span class="text-[11px] font-bold text-primary-dark">Stamp GayuhNet</span>
+                    </span>
                 </div>
 
-                <template x-if="mode === 'completed'">
-                    <div class="rounded-2xl bg-success-soft border border-success/25 p-6 text-center space-y-2">
-                        <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-success text-white">
-                            <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
-                                <path d="M20 6 9 17l-5-5" />
-                            </svg>
-                        </div>
-                        <h3 class="text-base font-bold text-primary-dark">Absensi Hari Ini Sudah Lengkap</h3>
-                        <p class="text-xs text-ink-muted">Anda telah menyelesaikan Clock-In dan Clock-Out untuk sesi kerja ini.</p>
-                        <div class="pt-2 flex flex-wrap items-center justify-center gap-2.5">
-                            <a href="{{ $historyRoute }}" class="inline-flex items-center min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2.5 text-xs font-bold text-white transition">
-                                Lihat Riwayat Absensi
-                            </a>
-                            <button
-                                type="button"
-                                @click="enterReclockInMode()"
-                                class="inline-flex items-center min-h-[44px] rounded-xl bg-surface hover:bg-surface-muted border border-border px-4 py-2.5 text-xs font-bold text-primary-dark transition cursor-pointer">
-                                Absen Masuk Ulang
-                            </button>
-                        </div>
+                @if ($mode === 'completed')
+                    <div x-show="sessionState === 'completed'" class="rounded-xl bg-success-soft border border-success/25 px-4 py-3 text-xs text-success font-semibold flex flex-wrap items-center justify-between gap-2">
+                        <span>Absensi masuk dan pulang hari ini sudah lengkap. Anda tetap dapat memilih Absen Masuk jika perlu memperbarui catatan masuk.</span>
+                        <a href="{{ $historyRoute }}" class="font-bold underline underline-offset-2 text-success shrink-0">
+                            Lihat Riwayat
+                        </a>
                     </div>
-                </template>
+                @endif
 
-                <div x-show="mode !== 'completed'" class="space-y-4">
-                    <div class="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-primary-dark flex items-center justify-center">
-                        <video
-                            x-ref="videoEl"
-                            autoplay
-                            playsinline
-                            muted
-                            class="h-full w-full object-cover -scale-x-100"
-                            x-show="cameraStatus === 'ready'"></video>
+                <div x-show="submitError && !cameraOpen" x-cloak role="alert" class="rounded-xl bg-danger-soft border border-danger/25 px-4 py-3 text-sm text-danger font-semibold" x-text="submitError"></div>
 
-                        <canvas x-ref="canvasEl" class="hidden"></canvas>
+                <div x-show="submitSuccess" x-cloak role="status" class="rounded-xl bg-success-soft border border-success/25 px-4 py-3 text-sm text-success space-y-1">
+                    <p class="font-bold" x-text="submitSuccess"></p>
+                    <template x-if="lastResponseData">
+                        <p class="text-xs text-primary-dark">
+                            Tercatat pukul <strong x-text="lastResponseData.clock_out_at || lastResponseData.clock_in_at"></strong> WIB
+                            <span x-show="lastResponseData.shift_name"> &middot; Shift: <strong x-text="lastResponseData.shift_name"></strong></span>
+                            <span x-show="lastResponseData.status_label"> &middot; Status: <strong x-text="lastResponseData.status_label"></strong></span>
+                            <span x-show="lastResponseData.work_duration"> &middot; Durasi: <strong x-text="lastResponseData.work_duration"></strong></span>
+                        </p>
+                    </template>
+                </div>
 
-                        <div x-show="cameraStatus === 'ready'" class="pointer-events-none absolute inset-0 flex flex-col justify-between p-3.5">
-                            <div class="flex items-center justify-between gap-2">
-                                <span class="inline-flex items-center gap-1.5 rounded-lg bg-primary-dark/85 px-3 py-1 text-[11px] font-bold text-white">
-                                    <span class="h-2 w-2 rounded-full bg-accent" aria-hidden="true"></span>
-                                    KAMERA AKTIF
-                                </span>
-                                <span class="rounded-lg bg-primary-dark/85 px-3 py-1 text-[11px] font-bold text-accent tabular-nums" x-text="formattedServerTime + ' WIB'"></span>
-                            </div>
-
-                            <div class="mx-auto h-36 w-28 sm:h-44 sm:w-32 rounded-full border-2 border-dashed border-white/60" aria-hidden="true"></div>
-
-                            <div class="rounded-lg bg-primary-dark/85 px-3 py-1.5 text-xs text-white flex items-center justify-between gap-2">
-                                <span class="truncate font-semibold">{{ $user->name }} ({{ $user->employee_code }})</span>
-                                <span class="shrink-0 font-bold text-accent tabular-nums" x-text="office ? (distanceMeters !== null ? distanceMeters + 'm' : 'Menghitung...') : '-'"></span>
-                            </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Pilih jenis absensi sebelum menyalakan kamera">
+                    <button
+                        type="button"
+                        role="radio"
+                        :aria-checked="(selectedAction === 'clock_in').toString()"
+                        @click="chooseAction('clock_in')"
+                        :class="selectedAction === 'clock_in'
+                            ? 'border-primary bg-primary-soft ring-2 ring-primary'
+                            : 'border-border bg-surface-muted hover:bg-primary-soft/50'"
+                        class="min-h-[96px] rounded-2xl border p-4 text-left transition cursor-pointer flex flex-col justify-between gap-2"
+                    >
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="inline-flex items-center gap-2 text-sm font-bold text-primary-dark">
+                                <x-nav-icon name="camera" class="h-4.5 w-4.5 text-accent-strong" aria-hidden="true" />
+                                <span x-text="clockInCount > 0 ? 'Absen Masuk Ulang' : 'Absen Masuk'">Absen Masuk</span>
+                            </span>
+                            <span
+                                class="rounded-md px-2 py-0.5 text-[11px] font-bold"
+                                :class="selectedAction === 'clock_in' ? 'bg-primary text-white' : 'bg-surface text-ink-muted border border-border'"
+                                x-text="selectedAction === 'clock_in' ? 'Dipilih' : 'Pilih'"
+                            ></span>
                         </div>
-
-                        <div x-show="cameraStatus === 'loading'" role="status" class="text-center px-6 text-white space-y-2">
-                            <div class="mx-auto h-8 w-8 rounded-full border-2 border-accent border-t-transparent animate-spin" aria-hidden="true"></div>
-                            <p class="text-xs font-semibold">Mengaktifkan kamera depan...</p>
-                        </div>
-
-                        <div x-show="cameraStatus === 'error'" x-cloak role="alert" class="text-center px-6 text-white space-y-3 max-w-md">
-                            <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-danger text-white">
-                                <x-nav-icon name="camera" class="h-6 w-6" aria-hidden="true" />
-                            </div>
-                            <p class="text-xs leading-relaxed text-white" x-text="cameraError"></p>
-                            <button
-                                type="button"
-                                @click="startCamera()"
-                                class="min-h-[44px] rounded-xl bg-accent px-4 py-2 text-xs font-bold text-primary-dark cursor-pointer">
-                                Coba Aktifkan Kamera Lagi
-                            </button>
-                        </div>
-                    </div>
-
-                    <div x-show="submitError" x-cloak role="alert" class="rounded-xl bg-danger-soft border border-danger/25 px-4 py-3 text-sm text-danger font-semibold" x-text="submitError"></div>
-
-                    <div x-show="submitSuccess" x-cloak role="status" class="rounded-xl bg-success-soft border border-success/25 px-4 py-3 text-sm text-success space-y-1">
-                        <p class="font-bold" x-text="submitSuccess"></p>
-                        <template x-if="lastResponseData">
-                            <p class="text-xs text-primary-dark">
-                                Tercatat pukul <strong x-text="lastResponseData.clock_out_at || lastResponseData.clock_in_at"></strong> WIB
-                                <span x-show="lastResponseData.shift_name"> &middot; Shift: <strong x-text="lastResponseData.shift_name"></strong></span>
-                                <span x-show="lastResponseData.status_label"> &middot; Status: <strong x-text="lastResponseData.status_label"></strong></span>
-                                <span x-show="lastResponseData.work_duration"> &middot; Durasi: <strong x-text="lastResponseData.work_duration"></strong></span>
-                            </p>
-                        </template>
-                    </div>
+                        <p class="text-xs text-ink-muted leading-relaxed" x-text="clockInCount > 0
+                            ? 'Sudah tercatat masuk (' + clockInCount + 'x). Absen masuk ulang akan menggantikan catatan sebelumnya sebagai data resmi.'
+                            : 'Catat jam masuk kerja hari ini beserta foto selfie ber-watermark dan verifikasi GPS.'"></p>
+                    </button>
 
                     <button
                         type="button"
-                        @click="submitAttendance()"
-                        :disabled="!canSubmit"
-                        :class="mode === 'clock_in'
-                            ? 'bg-primary hover:bg-primary-hover text-white disabled:opacity-50'
-                            : 'bg-accent hover:bg-accent-hover text-primary-dark disabled:opacity-50'"
-                        class="w-full min-h-[52px] rounded-2xl px-5 py-3.5 text-sm font-bold transition flex items-center justify-center gap-2.5 cursor-pointer disabled:cursor-not-allowed">
-                        <template x-if="submitting">
-                            <span class="h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin" aria-hidden="true"></span>
-                        </template>
-                        <template x-if="!submitting">
-                            <x-nav-icon name="camera" class="h-5 w-5" aria-hidden="true" />
-                        </template>
-                        <span x-text="submitting
-                            ? 'Memproses Foto Selfie dan Verifikasi GPS...'
-                            : (mode === 'clock_in'
-                                ? (isReclockInMode ? 'Ambil Selfie & Simpan Absen Masuk Ulang' : 'Ambil Selfie & Absen Masuk (Clock-In)')
-                                : (isBeforeMinClockOut
-                                    ? 'Belum Waktunya Pulang (Mulai ' + minClockOutLabel + ' WIB)'
-                                    : 'Ambil Selfie & Absen Pulang (Clock-Out)'))">
-                        </span>
+                        role="radio"
+                        :aria-checked="(selectedAction === 'clock_out').toString()"
+                        :disabled="!canSelectClockOut"
+                        @click="chooseAction('clock_out')"
+                        :class="selectedAction === 'clock_out'
+                            ? 'border-primary bg-accent-soft ring-2 ring-primary'
+                            : (canSelectClockOut
+                                ? 'border-border bg-surface-muted hover:bg-accent-soft/60 cursor-pointer'
+                                : 'border-border bg-surface-subtle opacity-65 cursor-not-allowed')"
+                        class="min-h-[96px] rounded-2xl border p-4 text-left transition flex flex-col justify-between gap-2"
+                    >
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="inline-flex items-center gap-2 text-sm font-bold text-primary-dark">
+                                <x-nav-icon name="clock" class="h-4.5 w-4.5 text-primary" aria-hidden="true" />
+                                <span>Absen Pulang</span>
+                            </span>
+                            <span
+                                class="rounded-md px-2 py-0.5 text-[11px] font-bold"
+                                :class="selectedAction === 'clock_out'
+                                    ? 'bg-accent text-primary-dark'
+                                    : (canSelectClockOut ? 'bg-success-soft text-success' : 'bg-surface text-ink-muted border border-border')"
+                                x-text="selectedAction === 'clock_out' ? 'Dipilih' : (canSelectClockOut ? 'Tersedia' : (isBeforeMinClockOut ? 'Belum Waktunya' : 'Belum Masuk'))"
+                            ></span>
+                        </div>
+                        <p class="text-xs text-ink-muted leading-relaxed" x-text="!hasOpenSession
+                            ? 'Lakukan Absen Masuk terlebih dahulu sebelum melakukan Absen Pulang.'
+                            : (isBeforeMinClockOut
+                                ? 'Absen pulang dibuka mulai pukul ' + minClockOutLabel + ' WIB sesuai jadwal shift aktif.'
+                                : 'Waktu pulang sudah tiba. Pilih aksi ini lalu buka kamera untuk menyelesaikan sesi kerja.')"></p>
+                    </button>
+                </div>
+
+                <div class="pt-1 space-y-2.5">
+                    <button
+                        type="button"
+                        @click="openCameraForSelectedAction()"
+                        :disabled="!canOpenCamera"
+                        :class="selectedAction === 'clock_out'
+                            ? 'bg-accent hover:bg-accent-hover text-primary-dark disabled:opacity-50'
+                            : 'bg-primary hover:bg-primary-hover text-white disabled:opacity-50'"
+                        class="w-full min-h-[52px] rounded-2xl px-5 py-3.5 text-sm font-bold transition flex items-center justify-center gap-2.5 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                        <x-nav-icon name="camera" class="h-5 w-5" aria-hidden="true" />
+                        <span x-text="selectedAction === 'clock_in'
+                            ? (clockInCount > 0 ? 'Buka Kamera Layar Penuh (Absen Masuk Ulang)' : 'Buka Kamera Layar Penuh (Absen Masuk)')
+                            : (selectedAction === 'clock_out'
+                                ? 'Buka Kamera Layar Penuh (Absen Pulang)'
+                                : 'Pilih Absen Masuk atau Absen Pulang Terlebih Dahulu')"></span>
                     </button>
 
-                    <div x-show="mode === 'clock_out' && !submitting" x-cloak class="flex justify-center">
-                        <button
-                            type="button"
-                            @click="enterReclockInMode()"
-                            class="inline-flex items-center justify-center min-h-[44px] rounded-xl bg-surface-muted hover:bg-primary-soft border border-border px-4 py-2 text-xs font-bold text-primary-dark transition cursor-pointer">
-                            Absen Masuk Ulang (Perbarui Jam / Shift Masuk)
-                        </button>
-                    </div>
-
-                    <div x-show="isReclockInMode && !submitting" x-cloak class="rounded-xl bg-primary-soft border border-primary/25 px-4 py-3 text-xs text-primary-dark flex flex-wrap items-center justify-between gap-2">
-                        <span>Mode absen masuk ulang aktif. Data absen masuk terbaru akan menggantikan catatan sebelumnya sebagai data resmi hari ini.</span>
-                        <button
-                            type="button"
-                            @click="cancelReclockInMode()"
-                            class="inline-flex items-center min-h-[44px] rounded-lg bg-surface border border-border px-3 py-1.5 font-bold text-primary-dark hover:bg-surface-muted transition cursor-pointer shrink-0">
-                            Kembali
-                        </button>
-                    </div>
-
-                    <p x-show="isBeforeMinClockOut && !submitting" x-cloak class="text-xs text-center font-semibold text-warning">
-                        Absen pulang hanya dapat dilakukan mulai pukul <span x-text="minClockOutLabel"></span> WIB sesuai jam selesai shift Anda.
+                    <p x-show="!selectedAction" class="text-xs text-center text-ink-muted">
+                        Kamera belum diaktifkan. Pilih salah satu jenis absensi di atas untuk membuka layar kamera penuh.
                     </p>
-
-                    <p x-show="!canSubmit && !submitting && !isBeforeMinClockOut" class="text-xs text-center text-ink-muted">
-                        Pastikan kamera depan aktif, akurasi GPS &le; 100 meter, dan posisi Anda valid sebelum menekan tombol absensi.
+                    <p x-show="selectedAction && !locationAllowed && gpsStatus !== 'loading'" x-cloak class="text-xs text-center font-semibold text-warning">
+                        Pastikan posisi GPS Anda valid (akurasi &le; 100m dan dalam radius kantor) sebelum mengambil foto di kamera.
                     </p>
                 </div>
 
-                <div x-show="lastPhotoPreviewUrl" x-cloak class="mt-5 rounded-2xl bg-surface-muted p-4 border border-border flex flex-col sm:flex-row items-center gap-4">
+                <div x-show="lastPhotoPreviewUrl" x-cloak class="mt-4 rounded-2xl bg-surface-muted p-4 border border-border flex flex-col sm:flex-row items-center gap-4">
                     <img
                         :src="lastPhotoPreviewUrl"
-                        alt="Pratinjau foto selfie ber-watermark"
-                        class="h-28 w-36 rounded-xl object-cover border border-border shrink-0">
+                        alt="Pratinjau foto selfie ber-watermark GayuhNet"
+                        class="h-28 w-36 rounded-xl object-cover border border-border shrink-0"
+                    >
                     <div class="text-xs space-y-1 text-center sm:text-left">
                         <p class="font-bold text-primary-dark">Bukti Foto Selfie Terkirim (<span x-text="lastPhotoFormatLabel"></span>)</p>
                         <p class="text-ink-muted">
                             Kompresi otomatis <span x-text="lastPhotoFormatLabel"></span>: <strong class="text-primary-dark" x-text="lastPhotoSizeKb + ' KB'"></strong>
                         </p>
-                        <p class="text-xs text-ink-muted">Watermark nama, jam server WIB, koordinat GPS, dan lokasi kantor tertanam permanen.</p>
+                        <p class="text-xs text-ink-muted">Watermark logo GayuhNet, stamp peta lokasi, jam server WIB, dan koordinat GPS tertanam permanen.</p>
                     </div>
                 </div>
             </div>
@@ -261,121 +246,130 @@
                 <div class="flex items-center justify-between gap-2">
                     <h2 class="text-sm font-bold text-primary-dark">Jadwal Shift &amp; Sesi</h2>
                     @if ($isDynamicShift ?? false)
-                    <span class="rounded-lg bg-accent-soft px-2.5 py-0.5 text-[11px] font-bold text-accent-strong">
-                        Rotasi NOC, Admin &amp; Helpdesk
-                    </span>
+                        <span class="rounded-lg bg-accent-soft px-2.5 py-0.5 text-[11px] font-bold text-accent-strong">
+                            Rotasi NOC, Admin &amp; Helpdesk
+                        </span>
                     @endif
                 </div>
 
                 @if ($shift)
-                <div class="mt-3.5 grid grid-cols-2 gap-3 text-xs">
-                    <div class="rounded-xl bg-surface-muted p-3">
-                        <span class="block text-xs text-ink-muted">Nama Shift</span>
-                        <span
-                            class="mt-0.5 block font-bold text-primary-dark"
-                            x-text="(isDynamicShift && mode === 'clock_in' && selectedShift) ? selectedShift.name : (lastResponseData?.shift_name || @js($shift->name))">
-                            {{ $shift->name }}
-                        </span>
+                    <div class="mt-3.5 grid grid-cols-2 gap-3 text-xs">
+                        <div class="rounded-xl bg-surface-muted p-3">
+                            <span class="block text-xs text-ink-muted">Nama Shift</span>
+                            <span
+                                class="mt-0.5 block font-bold text-primary-dark"
+                                x-text="(isDynamicShift && selectedAction !== 'clock_out' && selectedShift) ? selectedShift.name : (activeShiftName || @js($shift->name))"
+                            >
+                                {{ $shift->name }}
+                            </span>
+                        </div>
+                        <div class="rounded-xl bg-surface-muted p-3">
+                            <span class="block text-xs text-ink-muted">Jam Kerja</span>
+                            <span
+                                class="mt-0.5 block font-bold text-primary-dark tabular-nums"
+                                x-text="(isDynamicShift && selectedAction !== 'clock_out' && selectedShift) ? selectedShift.time_range : (activeShiftRange || @js($shift->formattedTimeRange()))"
+                            >
+                                {{ $shift->formattedTimeRange() }}
+                            </span>
+                        </div>
+                        <div class="rounded-xl bg-surface-muted p-3">
+                            <span class="block text-xs text-ink-muted">Toleransi Telat</span>
+                            <span
+                                class="mt-0.5 block font-bold text-primary-dark"
+                                x-text="((isDynamicShift && selectedAction !== 'clock_out' && selectedShift) ? selectedShift.late_tolerance_minutes : {{ $shift->late_tolerance_minutes }}) + ' menit'"
+                            >
+                                {{ $shift->late_tolerance_minutes }} menit
+                            </span>
+                        </div>
+                        <div class="rounded-xl bg-surface-muted p-3">
+                            <span class="block text-xs text-ink-muted">Mode Lokasi</span>
+                            <span class="mt-0.5 block font-bold {{ $user->is_flexible_location ? 'text-accent-strong' : 'text-primary-dark' }}">
+                                {{ $user->is_flexible_location ? 'Tim Lapangan' : 'Geofence Kantor' }}
+                            </span>
+                        </div>
                     </div>
-                    <div class="rounded-xl bg-surface-muted p-3">
-                        <span class="block text-xs text-ink-muted">Jam Kerja</span>
-                        <span
-                            class="mt-0.5 block font-bold text-primary-dark tabular-nums"
-                            x-text="(isDynamicShift && mode === 'clock_in' && selectedShift) ? selectedShift.time_range : (lastResponseData?.shift_range || @js($shift->formattedTimeRange()))">
-                            {{ $shift->formattedTimeRange() }}
-                        </span>
-                    </div>
-                    <div class="rounded-xl bg-surface-muted p-3">
-                        <span class="block text-xs text-ink-muted">Toleransi Telat</span>
-                        <span
-                            class="mt-0.5 block font-bold text-primary-dark"
-                            x-text="((isDynamicShift && mode === 'clock_in' && selectedShift) ? selectedShift.late_tolerance_minutes : {{ $shift->late_tolerance_minutes }}) + ' menit'">
-                            {{ $shift->late_tolerance_minutes }} menit
-                        </span>
-                    </div>
-                    <div class="rounded-xl bg-surface-muted p-3">
-                        <span class="block text-xs text-ink-muted">Mode Lokasi</span>
-                        <span class="mt-0.5 block font-bold {{ $user->is_flexible_location ? 'text-accent-strong' : 'text-primary-dark' }}">
-                            {{ $user->is_flexible_location ? 'Tim Lapangan' : 'Geofence Kantor' }}
-                        </span>
-                    </div>
-                </div>
                 @else
-                <p class="mt-2 text-xs font-semibold text-danger">Belum ada konfigurasi shift kerja. Hubungi HRD.</p>
+                    <p class="mt-2 text-xs font-semibold text-danger">Belum ada konfigurasi shift kerja. Hubungi HRD.</p>
                 @endif
 
                 @if (($isDynamicShift ?? false) && count($shiftOptions ?? []) > 0)
-                <div x-show="mode === 'clock_in'" x-cloak class="mt-4 pt-4 border-t border-border space-y-2.5">
-                    <div>
-                        <p class="text-xs font-bold text-primary-dark">Pilih Shift Masuk (Otomatis / Manual)</p>
-                        <p class="text-[11px] text-ink-muted mt-0.5">
-                            Pilih Shift Pagi, Siang, atau Malam yang sedang Anda jalani. Sistem memilihkan rekomendasi otomatis sesuai jam saat ini.
-                        </p>
-                    </div>
-                    <div class="space-y-2" role="radiogroup" aria-label="Pilihan Shift Kerja Divisi NOC, Admin, dan Helpdesk">
-                        <template x-for="option in shiftOptions" :key="option.id">
-                            <button
-                                type="button"
-                                role="radio"
-                                :aria-checked="(Number(selectedShiftId) === Number(option.id)).toString()"
-                                @click="selectShift(option)"
-                                :class="Number(selectedShiftId) === Number(option.id)
-                                    ? 'border-primary bg-primary-soft text-primary-dark ring-1 ring-primary'
-                                    : 'border-border bg-surface-muted text-primary-dark hover:bg-primary-soft/60'"
-                                class="w-full min-h-[48px] rounded-xl border px-3.5 py-2.5 text-left transition flex items-center justify-between gap-2 cursor-pointer">
-                                <div class="min-w-0">
-                                    <div class="flex flex-wrap items-center gap-1.5">
-                                        <span class="text-xs font-bold" x-text="'Shift ' + option.name"></span>
-                                        <span
-                                            x-show="option.recommended"
-                                            class="rounded-md bg-accent px-2 py-0.5 text-[10px] font-bold text-primary-dark">
-                                            Otomatis
-                                        </span>
-                                        <span
-                                            x-show="option.is_overnight"
-                                            class="rounded-md bg-primary px-2 py-0.5 text-[10px] font-bold text-white">
-                                            Lintas Hari
-                                        </span>
-                                    </div>
-                                    <p class="text-[11px] text-ink-muted tabular-nums mt-0.5" x-text="option.time_range"></p>
-                                </div>
-                                <span
-                                    class="text-[11px] font-bold shrink-0"
+                    <div x-show="selectedAction !== 'clock_out'" class="mt-4 pt-4 border-t border-border space-y-2.5">
+                        <div>
+                            <p class="text-xs font-bold text-primary-dark">Pilih Shift Masuk (Otomatis / Manual)</p>
+                            <p class="text-[11px] text-ink-muted mt-0.5">
+                                Pilih Shift Pagi, Siang, atau Malam sebelum membuka kamera untuk Absen Masuk.
+                            </p>
+                        </div>
+                        <div class="space-y-2" role="radiogroup" aria-label="Pilihan Shift Kerja Divisi NOC, Admin, dan Helpdesk">
+                            <template x-for="option in shiftOptions" :key="option.id">
+                                <button
+                                    type="button"
+                                    role="radio"
+                                    :aria-checked="(Number(selectedShiftId) === Number(option.id)).toString()"
+                                    @click="selectShift(option)"
                                     :class="Number(selectedShiftId) === Number(option.id)
-                                        ? 'text-accent-strong'
-                                        : 'text-ink-muted'"
-                                    x-text="Number(selectedShiftId) === Number(option.id) ? 'Dipilih' : 'Pilih'"></span>
-                            </button>
-                        </template>
+                                        ? 'border-primary bg-primary-soft text-primary-dark ring-1 ring-primary'
+                                        : 'border-border bg-surface-muted text-primary-dark hover:bg-primary-soft/60'"
+                                    class="w-full min-h-[48px] rounded-xl border px-3.5 py-2.5 text-left transition flex items-center justify-between gap-2 cursor-pointer"
+                                >
+                                    <div class="min-w-0">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <span class="text-xs font-bold" x-text="'Shift ' + option.name"></span>
+                                            <span
+                                                x-show="option.recommended"
+                                                class="rounded-md bg-accent px-2 py-0.5 text-[10px] font-bold text-primary-dark"
+                                            >
+                                                Otomatis
+                                            </span>
+                                            <span
+                                                x-show="option.is_overnight"
+                                                class="rounded-md bg-primary px-2 py-0.5 text-[10px] font-bold text-white"
+                                            >
+                                                Lintas Hari
+                                            </span>
+                                        </div>
+                                        <p class="text-[11px] text-ink-muted tabular-nums mt-0.5" x-text="option.time_range"></p>
+                                    </div>
+                                    <span
+                                        class="text-[11px] font-bold shrink-0"
+                                        :class="Number(selectedShiftId) === Number(option.id)
+                                            ? 'text-accent-strong'
+                                            : 'text-ink-muted'"
+                                        x-text="Number(selectedShiftId) === Number(option.id) ? 'Dipilih' : 'Pilih'"
+                                    ></span>
+                                </button>
+                            </template>
+                        </div>
                     </div>
-                </div>
                 @endif
 
                 @if ($activeAttendance && $activeAttendance->clock_in_at)
-                <div class="mt-4 pt-4 border-t border-border space-y-2 text-xs">
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <span class="text-ink-muted">Masuk:</span>
-                            <strong class="text-primary-dark tabular-nums">{{ $activeAttendance->clock_in_at->format('H:i:s') }}</strong>
+                    <div class="mt-4 pt-4 border-t border-border space-y-2 text-xs">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <span class="text-ink-muted">Masuk Resmi:</span>
+                                <strong class="text-primary-dark tabular-nums">{{ $activeAttendance->clock_in_at->format('H:i:s') }}</strong>
+                            </div>
+                            <div>
+                                <span class="text-ink-muted">Pulang:</span>
+                                <strong class="text-primary-dark tabular-nums">{{ $activeAttendance->clock_out_at?->format('H:i:s') ?? '--:--:--' }}</strong>
+                            </div>
                         </div>
-                        <div>
-                            <span class="text-ink-muted">Pulang:</span>
-                            <strong class="text-primary-dark tabular-nums">{{ $activeAttendance->clock_out_at?->format('H:i:s') ?? '--:--:--' }}</strong>
+                        <div x-show="hasOpenSession && minClockOutLabel" x-cloak>
+                            <p
+                                x-show="isBeforeMinClockOut"
+                                class="rounded-xl bg-warning-soft border border-warning/30 px-3 py-2 text-xs font-semibold text-warning"
+                            >
+                                Belum waktunya pulang: Absen pulang dibuka mulai pukul <strong x-text="minClockOutLabel"></strong> WIB sesuai jadwal shift.
+                            </p>
+                            <p
+                                x-show="!isBeforeMinClockOut"
+                                class="rounded-xl bg-success-soft border border-success/25 px-3 py-2 text-xs font-semibold text-success"
+                            >
+                                Waktu pulang telah tiba (mulai <strong x-text="minClockOutLabel"></strong> WIB). Anda dapat melakukan Absen Pulang sekarang.
+                            </p>
                         </div>
                     </div>
-                    <div x-show="mode === 'clock_out' && minClockOutLabel" x-cloak>
-                        <p
-                            x-show="isBeforeMinClockOut"
-                            class="rounded-xl bg-warning-soft border border-warning/30 px-3 py-2 text-xs font-semibold text-warning">
-                            Belum waktunya pulang: Absen pulang dibuka mulai pukul <strong x-text="minClockOutLabel"></strong> WIB sesuai jadwal shift.
-                        </p>
-                        <p
-                            x-show="!isBeforeMinClockOut"
-                            class="rounded-xl bg-success-soft border border-success/25 px-3 py-2 text-xs font-semibold text-success">
-                            Waktu pulang telah tiba (mulai <strong x-text="minClockOutLabel"></strong> WIB). Anda dapat melakukan Clock-Out sekarang.
-                        </p>
-                    </div>
-                </div>
                 @endif
             </div>
 
@@ -388,22 +382,23 @@
                     <button
                         type="button"
                         @click="refreshLocation()"
-                        class="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-primary-soft hover:bg-primary hover:text-white px-3.5 py-2 text-xs font-bold text-primary-dark transition cursor-pointer shrink-0">
+                        class="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-primary-soft hover:bg-primary hover:text-white px-3.5 py-2 text-xs font-bold text-primary-dark transition cursor-pointer shrink-0"
+                    >
                         <x-nav-icon name="map-pin" class="h-4 w-4" aria-hidden="true" />
                         <span>Perbarui GPS</span>
                     </button>
                 </div>
 
                 @if ($office)
-                <div class="rounded-xl bg-surface-muted p-3.5 text-xs space-y-1 border border-border">
-                    <div class="flex items-center justify-between gap-2">
-                        <span class="font-bold text-primary-dark">{{ $office->name }}</span>
-                        <span class="rounded-lg bg-surface px-2.5 py-0.5 text-xs font-bold text-primary-dark border border-border">
-                            Radius {{ $office->radius_meters }}m
-                        </span>
+                    <div class="rounded-xl bg-surface-muted p-3.5 text-xs space-y-1 border border-border">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="font-bold text-primary-dark">{{ $office->name }}</span>
+                            <span class="rounded-lg bg-surface px-2.5 py-0.5 text-xs font-bold text-primary-dark border border-border">
+                                Radius {{ $office->radius_meters }}m
+                            </span>
+                        </div>
+                        <p class="text-ink-muted leading-relaxed">{{ $office->address }}</p>
                     </div>
-                    <p class="text-ink-muted leading-relaxed">{{ $office->address }}</p>
-                </div>
                 @endif
 
                 <div x-show="gpsStatus === 'loading'" role="status" class="rounded-xl bg-primary-soft px-4 py-3 text-xs font-semibold text-primary-dark flex items-center gap-2.5">
@@ -420,14 +415,16 @@
                             <span
                                 class="mt-0.5 block text-base font-bold tabular-nums"
                                 :class="locationAllowed ? 'text-success' : 'text-danger'"
-                                x-text="distanceMeters !== null ? distanceMeters + ' m' : '-'"></span>
+                                x-text="distanceMeters !== null ? distanceMeters + ' m' : '-'"
+                            ></span>
                         </div>
                         <div class="rounded-xl border border-border p-3">
                             <span class="block text-xs text-ink-muted">Akurasi Sinyal</span>
                             <span
                                 class="mt-0.5 block text-base font-bold tabular-nums"
                                 :class="accuracy <= 100 ? 'text-primary-dark' : 'text-danger'"
-                                x-text="accuracy !== null ? '±' + accuracy + ' m' : '-'"></span>
+                                x-text="accuracy !== null ? '±' + accuracy + ' m' : '-'"
+                            ></span>
                         </div>
                     </div>
 
@@ -436,7 +433,8 @@
                         :class="withinRadius
                             ? 'bg-success-soft text-success border-success/25'
                             : (isFlexibleLocation ? 'bg-primary-soft text-primary-dark border-primary/25' : 'bg-danger-soft text-danger border-danger/25')"
-                        class="rounded-xl border px-3.5 py-2.5 text-xs font-bold">
+                        class="rounded-xl border px-3.5 py-2.5 text-xs font-bold"
+                    >
                         <span x-show="withinRadius">Anda berada di dalam radius kantor. Siap melakukan absensi.</span>
                         <span x-show="!withinRadius && isFlexibleLocation">Di luar radius kantor, diizinkan sebagai Dinas Luar (Tim Lapangan).</span>
                         <span x-show="!withinRadius && !isFlexibleLocation">
@@ -450,20 +448,185 @@
                             :href="'https://www.google.com/maps?q=' + latitude + ',' + longitude"
                             target="_blank"
                             rel="noopener noreferrer"
-                            class="font-bold text-primary-dark hover:text-accent-strong underline underline-offset-2">
+                            class="font-bold text-primary-dark hover:text-accent-strong underline underline-offset-2"
+                        >
                             Buka Peta
                         </a>
                     </div>
 
-                    <div class="overflow-hidden rounded-xl border border-border bg-surface-muted h-44">
+                    <div class="relative overflow-hidden rounded-xl border border-border bg-surface-muted h-44">
                         <iframe
                             x-show="mapEmbedUrl"
                             :src="mapEmbedUrl"
                             title="Peta lokasi GPS Anda"
                             class="h-full w-full border-0"
                             loading="lazy"
-                            referrerpolicy="no-referrer-when-downgrade"></iframe>
+                            referrerpolicy="no-referrer-when-downgrade"
+                        ></iframe>
+                        <div class="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-lg bg-white/95 border border-border px-2 py-1 shadow-float">
+                            <img
+                                src="{{ $brandLogoUrl ?? asset('images/logo-gayuh.png') }}"
+                                alt="Logo GayuhNet"
+                                width="22"
+                                height="18"
+                                class="h-4.5 w-auto object-contain"
+                            >
+                            <span class="text-[10px] font-bold text-slate-900">Lokasi Terverifikasi</span>
+                        </div>
                     </div>
+                </div>
+            </div>
+        </div>
+
+        <canvas x-ref="canvasEl" class="hidden"></canvas>
+
+        <div
+            x-show="cameraOpen"
+            x-cloak
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="fullscreen-camera-title"
+            class="fixed inset-0 z-[70] w-screen h-dvh bg-slate-950 text-white flex flex-col overflow-hidden"
+        >
+            <video
+                x-ref="videoEl"
+                autoplay
+                playsinline
+                muted
+                :class="facingMode === 'user' ? '-scale-x-100' : ''"
+                class="absolute inset-0 h-full w-full object-cover"
+                x-show="cameraStatus === 'ready'"
+            ></video>
+
+            <div class="relative z-10 flex items-center justify-between gap-3 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 bg-gradient-to-b from-slate-950/90 via-slate-950/55 to-transparent">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="inline-flex items-center rounded-xl bg-white/95 px-2.5 py-1.5 shrink-0">
+                        <img
+                            src="{{ $brandLogoUrl ?? asset('images/logo-gayuh.png') }}"
+                            alt="Logo GayuhNet"
+                            width="28"
+                            height="22"
+                            class="h-5 w-auto object-contain"
+                        >
+                    </span>
+                    <div class="min-w-0">
+                        <h3 id="fullscreen-camera-title" class="text-xs sm:text-sm font-bold text-white truncate" x-text="activeActionTitle"></h3>
+                        <p class="text-[11px] text-accent font-semibold tabular-nums truncate">
+                            <span x-text="formattedServerTime + ' WIB'"></span>
+                            <span x-show="activeActionShiftLabel"> &middot; <span x-text="activeActionShiftLabel"></span></span>
+                        </p>
+                    </div>
+                </div>
+
+                <button
+                    type="button"
+                    @click="closeCamera()"
+                    :disabled="submitting"
+                    aria-label="Tutup kamera layar penuh"
+                    class="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-white/20 px-3.5 py-2 text-xs font-bold text-white transition cursor-pointer shrink-0"
+                >
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                        <path d="M18 6 6 18M6 6l12 12" />
+                    </svg>
+                    <span>Tutup</span>
+                </button>
+            </div>
+
+            <div class="relative z-10 flex-1 flex items-center justify-center p-6 pointer-events-none">
+                <div
+                    x-show="cameraStatus === 'ready' && facingMode === 'user'"
+                    class="h-56 w-44 sm:h-64 sm:w-52 rounded-full border-2 border-dashed border-white/65"
+                    aria-hidden="true"
+                ></div>
+                <div
+                    x-show="cameraStatus === 'ready' && facingMode === 'environment'"
+                    x-cloak
+                    class="h-56 w-64 sm:h-64 sm:w-80 rounded-2xl border-2 border-dashed border-white/65"
+                    aria-hidden="true"
+                ></div>
+
+                <div x-show="cameraStatus === 'loading'" role="status" class="pointer-events-auto text-center px-6 text-white space-y-2.5 rounded-2xl bg-slate-900/90 border border-white/15 py-5">
+                    <div class="mx-auto h-9 w-9 rounded-full border-2 border-accent border-t-transparent animate-spin" aria-hidden="true"></div>
+                    <p class="text-xs font-semibold">Mengaktifkan kamera layar penuh...</p>
+                </div>
+
+                <div x-show="cameraStatus === 'error'" x-cloak role="alert" class="pointer-events-auto text-center px-6 py-5 rounded-2xl bg-slate-900/95 border border-danger/40 text-white space-y-3 max-w-md">
+                    <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-danger text-white">
+                        <x-nav-icon name="camera" class="h-6 w-6" aria-hidden="true" />
+                    </div>
+                    <p class="text-xs leading-relaxed text-white" x-text="cameraError"></p>
+                    <div class="flex flex-wrap items-center justify-center gap-2">
+                        <button
+                            type="button"
+                            @click="startCamera()"
+                            class="min-h-[44px] rounded-xl bg-accent px-4 py-2 text-xs font-bold text-slate-900 cursor-pointer"
+                        >
+                            Coba Aktifkan Lagi
+                        </button>
+                        <button
+                            type="button"
+                            @click="closeCamera()"
+                            class="min-h-[44px] rounded-xl bg-white/15 hover:bg-white/25 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                        >
+                            Batal
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="relative z-10 px-4 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-slate-950/95 via-slate-950/75 to-transparent space-y-3">
+                <div x-show="submitError" x-cloak role="alert" class="max-w-lg mx-auto rounded-xl bg-danger px-4 py-2.5 text-xs font-bold text-white text-center" x-text="submitError"></div>
+
+                <div class="max-w-lg mx-auto rounded-xl bg-slate-900/85 border border-white/15 px-3.5 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-semibold text-white truncate">{{ $user->name }} ({{ $user->employee_code }})</span>
+                    <span class="font-bold tabular-nums" :class="locationAllowed ? 'text-accent' : 'text-warning'">
+                        <span x-show="gpsStatus === 'loading'">Mengunci GPS...</span>
+                        <span x-show="gpsStatus === 'ready'" x-text="office ? (distanceMeters !== null ? 'Jarak ' + distanceMeters + 'm (±' + accuracy + 'm)' : 'GPS Siap') : 'GPS Siap'"></span>
+                        <span x-show="gpsStatus === 'error' || gpsStatus === 'rejected'">GPS belum valid</span>
+                    </span>
+                </div>
+
+                <div class="max-w-lg mx-auto grid grid-cols-3 items-center gap-3">
+                    <button
+                        type="button"
+                        @click="closeCamera()"
+                        :disabled="submitting"
+                        class="min-h-[48px] rounded-2xl bg-white/15 hover:bg-white/25 border border-white/20 px-3 py-2.5 text-xs font-bold text-white transition cursor-pointer disabled:opacity-50"
+                    >
+                        Batal
+                    </button>
+
+                    <button
+                        type="button"
+                        @click="submitAttendance()"
+                        :disabled="!canSubmit"
+                        class="min-h-[56px] rounded-2xl bg-accent hover:bg-accent-hover disabled:opacity-45 px-4 py-3 text-xs sm:text-sm font-bold text-slate-900 transition flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                        <template x-if="submitting">
+                            <span class="h-4 w-4 rounded-full border-2 border-slate-900 border-t-transparent animate-spin" aria-hidden="true"></span>
+                        </template>
+                        <template x-if="!submitting">
+                            <x-nav-icon name="camera" class="h-5 w-5 shrink-0" aria-hidden="true" />
+                        </template>
+                        <span x-text="submitting ? 'Menyimpan...' : 'Ambil Foto'"></span>
+                    </button>
+
+                    <button
+                        type="button"
+                        @click="switchCamera()"
+                        :disabled="submitting || switchingCamera || !canSwitchCamera"
+                        :class="canSwitchCamera ? 'bg-white/15 hover:bg-white/25 border-white/20 cursor-pointer' : 'bg-white/10 border-white/10 opacity-45 cursor-not-allowed'"
+                        aria-label="Ganti kamera depan atau belakang"
+                        class="min-h-[48px] rounded-2xl border px-3 py-2.5 text-xs font-bold text-white transition flex items-center justify-center gap-1.5 disabled:opacity-45"
+                    >
+                        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                            <path d="M3 3v5h5" />
+                            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                            <path d="M16 16h5v5" />
+                        </svg>
+                        <span x-text="facingMode === 'user' ? 'Belakang' : 'Depan'">Belakang</span>
+                    </button>
                 </div>
             </div>
         </div>

@@ -23,6 +23,7 @@ abstract class AttendanceCaptureRequest extends FormRequest
             'latitude' => ['required', 'numeric', 'between:-90,90'],
             'longitude' => ['required', 'numeric', 'between:-180,180'],
             'accuracy' => ['required', 'numeric', 'min:0', 'max:100'],
+            'client_stamped' => ['nullable', 'boolean'],
             'photo' => [
                 'required',
                 'file',

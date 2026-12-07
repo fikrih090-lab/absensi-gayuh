@@ -393,7 +393,8 @@ class AttendanceService
         ?string $ipAddress,
         ?string $userAgent,
         ?CarbonInterface $serverNow = null,
-        ?int $shiftId = null
+        ?int $shiftId = null,
+        bool $clientStamped = false
     ): Attendance {
         $now = CarbonImmutable::instance($serverNow ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
 
@@ -420,7 +421,7 @@ class AttendanceService
         $normalizedIp = $ipAddress !== null ? trim($ipAddress) : null;
         $normalizedDevice = $userAgent !== null ? Str::limit(trim($userAgent), 512, '') : null;
 
-        $storedPhotoPath = $this->photoService->store($photo, $now);
+        $storedPhotoPath = $this->photoService->store($photo, $now, $clientStamped);
 
         try {
             $attendance = DB::transaction(function () use (
@@ -569,7 +570,8 @@ class AttendanceService
         float $longitude,
         float $accuracy,
         UploadedFile $photo,
-        ?CarbonInterface $serverNow = null
+        ?CarbonInterface $serverNow = null,
+        bool $clientStamped = false
     ): Attendance {
         $now = CarbonImmutable::instance($serverNow ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
 
@@ -594,7 +596,7 @@ class AttendanceService
             ]);
         }
 
-        $storedPhotoPath = $this->photoService->store($photo, $now);
+        $storedPhotoPath = $this->photoService->store($photo, $now, $clientStamped);
 
         try {
             $completed = DB::transaction(function () use ($openAttendance, $now, $latitude, $longitude, $storedPhotoPath): Attendance {

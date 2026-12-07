@@ -2,7 +2,7 @@
     <div class="rounded-2xl bg-surface p-5 border border-border flex flex-wrap items-center justify-between gap-4">
         <div>
             <h2 class="text-base font-bold text-primary-dark">Master Aturan Denda (penalty_rules)</h2>
-            <p class="text-xs text-ink-muted mt-0.5">Skema Telat Berjenjang diprioritaskan saat Clock-In jika aktif; jika tidak ada tier yang cocok, skema Telat Per Menit aktif akan dipakai. Setiap aturan dapat berupa denda nominal (Rp), potong kuota cuti (hari), atau keduanya.</p>
+            <p class="text-xs text-ink-muted mt-0.5">Aturan denda aktif berlaku merata untuk semua divisi berdasarkan catatan absen masuk terakhir yang melewati batas toleransi shift (absen lebih awal atau tepat waktu tidak dikenakan denda). Skema Telat Berjenjang diprioritaskan; jika tidak ada tier yang cocok, skema Telat Per Menit aktif akan dipakai.</p>
         </div>
     </div>
 

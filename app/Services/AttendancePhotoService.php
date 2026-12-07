@@ -84,7 +84,7 @@ class AttendancePhotoService
      *
      * @throws ValidationException
      */
-    public function store(UploadedFile $photo, ?CarbonInterface $timestamp = null): string
+    public function store(UploadedFile $photo, ?CarbonInterface $timestamp = null, bool $clientStamped = false): string
     {
         $realPath = $photo->getRealPath();
 
@@ -108,7 +108,7 @@ class AttendancePhotoService
 
         // Convert PNG/HEIC to JPEG when supported; keep the validated original otherwise.
         if ($detected['mime'] === 'image/png') {
-            $convertedJpeg = $this->tryConvertPngToJpeg($realPath);
+            $convertedJpeg = $this->tryConvertPngToJpeg($realPath, ! $clientStamped);
             if ($convertedJpeg !== null) {
                 return $this->putRawBytes("{$directory}/{$uuid}.jpg", $convertedJpeg);
             }
@@ -117,7 +117,18 @@ class AttendancePhotoService
         if (in_array($detected['extension'], ['heic', 'heif'], true)) {
             $convertedJpeg = $this->tryConvertHeicToJpegWithImagick($realPath);
             if ($convertedJpeg !== null) {
+                if (! $clientStamped) {
+                    $convertedJpeg = $this->tryStampLogoOnJpegBytes($convertedJpeg) ?? $convertedJpeg;
+                }
+
                 return $this->putRawBytes("{$directory}/{$uuid}.jpg", $convertedJpeg);
+            }
+        }
+
+        if (! $clientStamped && in_array($detected['mime'], ['image/jpeg', 'image/webp'], true)) {
+            $stampedBytes = $this->tryStampLogoOnFile($realPath, $detected['mime']);
+            if ($stampedBytes !== null) {
+                return $this->putRawBytes("{$directory}/{$uuid}.{$detected['extension']}", $stampedBytes);
             }
         }
 
@@ -133,6 +144,17 @@ class AttendancePhotoService
         }
 
         return $storedPath;
+    }
+
+    public function resolveBrandLogoPath(): ?string
+    {
+        foreach ([public_path('images/logo-gayuh.png'), public_path('images/logo-gayuh.webp')] as $candidate) {
+            if (is_file($candidate) && is_readable($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -318,7 +340,7 @@ class AttendancePhotoService
         ];
     }
 
-    private function tryConvertPngToJpeg(string $realPath): ?string
+    private function tryConvertPngToJpeg(string $realPath, bool $stampLogo = false): ?string
     {
         if (! function_exists('imagecreatefrompng') || ! function_exists('imagejpeg')) {
             return null;
@@ -343,6 +365,10 @@ class AttendancePhotoService
             imagefill($canvas, 0, 0, $white);
             imagecopy($canvas, $source, 0, 0, 0, 0, $width, $height);
 
+            if ($stampLogo) {
+                $this->overlayBrandLogoOnGdCanvas($canvas, $width, $height);
+            }
+
             ob_start();
             $ok = imagejpeg($canvas, null, 82);
             $bytes = ob_get_clean();
@@ -358,6 +384,177 @@ class AttendancePhotoService
 
             return null;
         }
+    }
+
+    private function tryStampLogoOnFile(string $realPath, string $mime): ?string
+    {
+        $logoPath = $this->resolveBrandLogoPath();
+        if ($logoPath === null) {
+            return null;
+        }
+
+        $canRead = match ($mime) {
+            'image/jpeg' => function_exists('imagecreatefromjpeg') && function_exists('imagejpeg'),
+            'image/webp' => function_exists('imagecreatefromwebp') && function_exists('imagewebp'),
+            default => false,
+        };
+
+        if (! $canRead) {
+            return null;
+        }
+
+        try {
+            $source = $mime === 'image/jpeg'
+                ? @imagecreatefromjpeg($realPath)
+                : @imagecreatefromwebp($realPath);
+
+            if ($source === false) {
+                return null;
+            }
+
+            $width = imagesx($source);
+            $height = imagesy($source);
+
+            if ($width < 80 || $height < 60) {
+                imagedestroy($source);
+
+                return null;
+            }
+
+            $canvas = imagecreatetruecolor($width, $height);
+            if ($canvas === false) {
+                imagedestroy($source);
+
+                return null;
+            }
+
+            $white = imagecolorallocate($canvas, 255, 255, 255);
+            imagefill($canvas, 0, 0, $white);
+            imagecopy($canvas, $source, 0, 0, 0, 0, $width, $height);
+            imagedestroy($source);
+
+            if (! $this->overlayBrandLogoOnGdCanvas($canvas, $width, $height)) {
+                imagedestroy($canvas);
+
+                return null;
+            }
+
+            ob_start();
+            $ok = $mime === 'image/jpeg'
+                ? imagejpeg($canvas, null, 84)
+                : imagewebp($canvas, null, 80);
+            $bytes = ob_get_clean();
+            imagedestroy($canvas);
+
+            return ($ok && is_string($bytes) && $bytes !== '') ? $bytes : null;
+        } catch (Throwable $exception) {
+            Log::warning('Gagal membubuhkan logo GayuhNet di backend, menyimpan foto asli.', [
+                'error' => $exception->getMessage(),
+            ]);
+
+            return null;
+        }
+    }
+
+    private function tryStampLogoOnJpegBytes(string $jpegBytes): ?string
+    {
+        if (! function_exists('imagecreatefromstring') || ! function_exists('imagejpeg')) {
+            return null;
+        }
+
+        try {
+            $source = @imagecreatefromstring($jpegBytes);
+            if ($source === false) {
+                return null;
+            }
+
+            $width = imagesx($source);
+            $height = imagesy($source);
+
+            if ($width < 80 || $height < 60) {
+                imagedestroy($source);
+
+                return null;
+            }
+
+            $applied = $this->overlayBrandLogoOnGdCanvas($source, $width, $height);
+            if (! $applied) {
+                imagedestroy($source);
+
+                return null;
+            }
+
+            ob_start();
+            $ok = imagejpeg($source, null, 84);
+            $bytes = ob_get_clean();
+            imagedestroy($source);
+
+            return ($ok && is_string($bytes) && $bytes !== '') ? $bytes : null;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    private function overlayBrandLogoOnGdCanvas(\GdImage $canvas, int $width, int $height): bool
+    {
+        if ($width < 80 || $height < 60) {
+            return false;
+        }
+
+        $logoPath = $this->resolveBrandLogoPath();
+        if ($logoPath === null) {
+            return false;
+        }
+
+        $logo = str_ends_with(strtolower($logoPath), '.webp') && function_exists('imagecreatefromwebp')
+            ? @imagecreatefromwebp($logoPath)
+            : (function_exists('imagecreatefrompng') ? @imagecreatefrompng($logoPath) : false);
+
+        if ($logo === false) {
+            return false;
+        }
+
+        $logoW = imagesx($logo);
+        $logoH = imagesy($logo);
+        if ($logoW <= 0 || $logoH <= 0) {
+            imagedestroy($logo);
+
+            return false;
+        }
+
+        $targetW = max(36, min(124, (int) round($width * 0.2)));
+        $targetH = max(24, (int) round($targetW * ($logoH / $logoW)));
+        $padX = max(6, (int) round($targetW * 0.12));
+        $padY = max(4, (int) round($targetH * 0.1));
+        $margin = max(8, (int) round($width * 0.025));
+
+        $boxW = $targetW + ($padX * 2);
+        $boxH = $targetH + ($padY * 2);
+        $boxX = max($margin, $width - $margin - $boxW);
+        $boxY = max($margin, $margin);
+
+        imagealphablending($canvas, true);
+        $badgeBg = imagecolorallocatealpha($canvas, 255, 255, 255, 8);
+        $badgeBorder = imagecolorallocatealpha($canvas, 74, 85, 120, 65);
+        imagefilledrectangle($canvas, $boxX, $boxY, $boxX + $boxW, $boxY + $boxH, $badgeBg);
+        imagerectangle($canvas, $boxX, $boxY, $boxX + $boxW, $boxY + $boxH, $badgeBorder);
+
+        imagecopyresampled(
+            $canvas,
+            $logo,
+            $boxX + $padX,
+            $boxY + $padY,
+            0,
+            0,
+            $targetW,
+            $targetH,
+            $logoW,
+            $logoH
+        );
+
+        imagedestroy($logo);
+
+        return true;
     }
 
     private function tryConvertHeicToJpegWithImagick(string $realPath): ?string

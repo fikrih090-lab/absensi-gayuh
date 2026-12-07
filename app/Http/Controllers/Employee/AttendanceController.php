@@ -89,6 +89,8 @@ class AttendanceController extends Controller
             'clockInRoute' => $isHrd ? route('admin.attendance.clock-in') : route('employee.attendance.clock-in'),
             'clockOutRoute' => $isHrd ? route('admin.attendance.clock-out') : route('employee.attendance.clock-out'),
             'historyRoute' => $isHrd ? route('admin.attendance.history') : route('employee.attendance.history'),
+            'brandLogoUrl' => asset('images/logo-gayuh.png'),
+            'brandLogoFallbackUrl' => asset('images/logo-gayuh.webp'),
         ]);
     }
 
@@ -105,6 +107,7 @@ class AttendanceController extends Controller
             ipAddress: $request->ip(),
             userAgent: $request->userAgent(),
             shiftId: $requestedShiftId !== null ? (int) $requestedShiftId : null,
+            clientStamped: $request->boolean('client_stamped'),
         );
 
         $now = CarbonImmutable::now(config('app.timezone', 'Asia/Jakarta'));
@@ -147,6 +150,7 @@ class AttendanceController extends Controller
             longitude: (float) $request->validated('longitude'),
             accuracy: (float) $request->validated('accuracy'),
             photo: $request->file('photo'),
+            clientStamped: $request->boolean('client_stamped'),
         );
 
         return response()->json([
