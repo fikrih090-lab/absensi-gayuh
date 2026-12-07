@@ -27,6 +27,8 @@ class AttendanceService
 
     public const int DYNAMIC_SHIFT_EARLY_WINDOW_MINUTES = 120;
 
+    public const int MIDNIGHT_CHECK_EARLY_WINDOW_MINUTES = 60;
+
     public const int ANTI_FRAUD_WINDOW_MINUTES = 5;
 
     public const string ANTI_FRAUD_REASON = 'Indikasi titip absen (perangkat sama)';
@@ -477,7 +479,7 @@ class AttendanceService
                         (int) $existingAttendance->clockInLogs()->max('attempt_number')
                     ) + 1;
 
-                    $existingAttendance->update([
+                    $updatePayload = [
                         'office_id' => $office->id,
                         'shift_id' => $shift->id,
                         'clock_in_at' => $now,
@@ -498,7 +500,26 @@ class AttendanceService
                         'ip_address' => $normalizedIp,
                         'is_flagged' => $flagResult['is_flagged'],
                         'flag_reason' => $flagResult['flag_reason'],
-                    ]);
+                    ];
+
+                    if (! $shift->isNightShift()) {
+                        $updatePayload = array_merge($updatePayload, [
+                            'midnight_check_1_at' => null,
+                            'midnight_check_1_lat' => null,
+                            'midnight_check_1_lng' => null,
+                            'midnight_check_1_distance_meters' => null,
+                            'midnight_check_1_photo_path' => null,
+                            'midnight_check_1_late_minutes' => 0,
+                            'midnight_check_2_at' => null,
+                            'midnight_check_2_lat' => null,
+                            'midnight_check_2_lng' => null,
+                            'midnight_check_2_distance_meters' => null,
+                            'midnight_check_2_photo_path' => null,
+                            'midnight_check_2_late_minutes' => 0,
+                        ]);
+                    }
+
+                    $existingAttendance->update($updatePayload);
 
                     $this->recordClockInLog($existingAttendance, $nextAttempt);
                     $this->penaltyService->replaceLatePenaltiesForAttendance($existingAttendance, $wasMissingClockOut);
@@ -627,6 +648,222 @@ class AttendanceService
             $this->telegramNotificationService->dispatchAttendanceNotification($completed, 'clock_out');
 
             return $completed;
+        } catch (Throwable $exception) {
+            $this->photoService->deleteQuietly($storedPhotoPath);
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * Build schedule and status metadata for Night Shift midnight checkpoints (NOC: 03:00 & 06:00, Helpdesk: 04:00 & 07:00).
+     *
+     * @return array{
+     *     eligible: bool,
+     *     slots: array<int, array{
+     *         slot: int,
+     *         target_time: string,
+     *         target_at: CarbonImmutable,
+     *         open_from: CarbonImmutable,
+     *         close_at: CarbonImmutable,
+     *         recorded_at: ?CarbonImmutable,
+     *         late_minutes: int,
+     *         photo_url: ?string
+     *     }>
+     * }|null
+     */
+    public function resolveMidnightCheckpointSchedule(User $user, ?Attendance $attendance): ?array
+    {
+        if (! $user->hasMidnightCheckpoints() || $attendance === null) {
+            return null;
+        }
+
+        $attendance->loadMissing('shift');
+        $shift = $attendance->shift;
+
+        if ($shift === null || ! $shift->isNightShift()) {
+            return null;
+        }
+
+        $targets = $user->midnightCheckpointTargets();
+        if ($targets === null) {
+            return null;
+        }
+
+        $timezone = config('app.timezone', 'Asia/Jakarta');
+        $workDate = $attendance->work_date->toDateString();
+        $bounds = $shift->windowBoundsForWorkDate($workDate, $timezone);
+        $shiftStart = $bounds['start'];
+        $shiftEnd = $bounds['end'];
+
+        $targetMoments = [];
+        foreach ([1, 2] as $slot) {
+            $targetTime = $targets[$slot];
+            $candidate = CarbonImmutable::parse("{$workDate} {$targetTime}:00", $timezone);
+            if ($candidate->lessThanOrEqualTo($shiftStart)) {
+                $candidate = $candidate->addDay();
+            }
+            $targetMoments[$slot] = $candidate;
+        }
+
+        $windowCloseAt = $shiftEnd->greaterThan($targetMoments[2])
+            ? $shiftEnd->addHours(MissingClockOutService::OVERNIGHT_TOLERANCE_HOURS)
+            : $targetMoments[2]->addHours(MissingClockOutService::OVERNIGHT_TOLERANCE_HOURS);
+
+        $slots = [];
+        foreach ([1, 2] as $slot) {
+            $targetAt = $targetMoments[$slot];
+            $earlyOpen = $targetAt->subMinutes(self::MIDNIGHT_CHECK_EARLY_WINDOW_MINUTES);
+            $openFrom = $earlyOpen->lessThan($shiftStart) ? $shiftStart : $earlyOpen;
+
+            $recordedAt = $slot === 2 ? $attendance->midnight_check_2_at : $attendance->midnight_check_1_at;
+            $lateMinutes = (int) ($slot === 2 ? $attendance->midnight_check_2_late_minutes : $attendance->midnight_check_1_late_minutes);
+            $photoUrl = $slot === 2 ? $attendance->photoMidnightCheck2Url() : $attendance->photoMidnightCheck1Url();
+
+            $slots[$slot] = [
+                'slot' => $slot,
+                'target_time' => $targets[$slot],
+                'target_at' => $targetAt,
+                'open_from' => $openFrom,
+                'close_at' => $windowCloseAt,
+                'recorded_at' => $recordedAt !== null ? CarbonImmutable::instance($recordedAt)->setTimezone($timezone) : null,
+                'late_minutes' => $lateMinutes,
+                'photo_url' => $photoUrl,
+            ];
+        }
+
+        return [
+            'eligible' => true,
+            'slots' => $slots,
+        ];
+    }
+
+    /**
+     * Record a penalty-free Night Shift midnight checkpoint (slot 1 or 2) for NOC and Helpdesk divisions.
+     *
+     * @throws ValidationException
+     */
+    public function recordMidnightCheck(
+        User $user,
+        int $slot,
+        float $latitude,
+        float $longitude,
+        float $accuracy,
+        UploadedFile $photo,
+        ?CarbonInterface $serverNow = null,
+        bool $clientStamped = false
+    ): Attendance {
+        if (! in_array($slot, [1, 2], true)) {
+            throw ValidationException::withMessages([
+                'slot' => 'Slot Absen Tengah Malam hanya tersedia untuk Checkpoint 1 atau 2.',
+            ]);
+        }
+
+        if (! $user->hasMidnightCheckpoints()) {
+            throw ValidationException::withMessages([
+                'attendance' => 'Absen Tengah Malam hanya berlaku untuk karyawan divisi NOC dan Helpdesk pada Shift Malam.',
+            ]);
+        }
+
+        $now = CarbonImmutable::instance($serverNow ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
+
+        $this->assertAcceptableAccuracy($accuracy);
+
+        $openAttendance = $this->findActiveOpenSession($user, $now);
+
+        if ($openAttendance === null) {
+            throw ValidationException::withMessages([
+                'attendance' => 'Tidak ditemukan sesi Shift Malam yang sedang aktif. Lakukan Absen Masuk terlebih dahulu.',
+            ]);
+        }
+
+        $schedule = $this->resolveMidnightCheckpointSchedule($user, $openAttendance);
+
+        if ($schedule === null) {
+            throw ValidationException::withMessages([
+                'attendance' => 'Absen Tengah Malam hanya tersedia saat Anda menjalankan Shift Malam.',
+            ]);
+        }
+
+        $slotInfo = $schedule['slots'][$slot];
+
+        if ($now->lessThan($slotInfo['open_from'])) {
+            throw ValidationException::withMessages([
+                'attendance' => "Absen Tengah Malam {$slot} (target {$slotInfo['target_time']} WIB) baru dibuka mulai pukul {$slotInfo['open_from']->format('H:i')} WIB.",
+            ]);
+        }
+
+        if ($now->greaterThan($slotInfo['close_at'])) {
+            throw ValidationException::withMessages([
+                'attendance' => "Batas waktu pengisian Absen Tengah Malam {$slot} untuk sesi Shift Malam ini telah berakhir.",
+            ]);
+        }
+
+        $office = $openAttendance->office ?? $this->resolveOfficeLocation($user);
+        $geofence = $this->geofenceService->evaluate($user, $office, $latitude, $longitude);
+
+        if (! $geofence['allowed']) {
+            throw ValidationException::withMessages([
+                'location' => "Anda berada {$geofence['distance_meters']} meter dari {$office->name} (maksimal radius {$geofence['radius_meters']} meter). Absen Tengah Malam ditolak.",
+            ]);
+        }
+
+        $checkpointLateMinutes = $now->greaterThan($slotInfo['target_at'])
+            ? (int) ceil($slotInfo['target_at']->diffInSeconds($now) / 60)
+            : 0;
+
+        $storedPhotoPath = $this->photoService->store($photo, $now, $clientStamped);
+
+        try {
+            $updated = DB::transaction(function () use (
+                $openAttendance,
+                $slot,
+                $now,
+                $latitude,
+                $longitude,
+                $geofence,
+                $storedPhotoPath,
+                $checkpointLateMinutes
+            ): Attendance {
+                $locked = Attendance::query()->whereKey($openAttendance->id)->lockForUpdate()->firstOrFail();
+
+                if ($locked->clock_out_at !== null) {
+                    throw ValidationException::withMessages([
+                        'attendance' => 'Sesi absensi pulang sudah tercatat, Absen Tengah Malam tidak dapat ditambahkan lagi.',
+                    ]);
+                }
+
+                if ($locked->is_missing_clock_out) {
+                    throw ValidationException::withMessages([
+                        'attendance' => 'Sesi absensi sebelumnya sudah ditandai tidak absen pulang saat ganti hari.',
+                    ]);
+                }
+
+                $recordedCol = "midnight_check_{$slot}_at";
+                if ($locked->{$recordedCol} !== null) {
+                    $existingTime = $locked->{$recordedCol}->format('H:i');
+
+                    throw ValidationException::withMessages([
+                        'attendance' => "Absen Tengah Malam {$slot} sudah tercatat sebelumnya pada pukul {$existingTime} WIB.",
+                    ]);
+                }
+
+                // Intentionally penalty-free: never invoke PenaltyService or alter primary clock-in late_minutes.
+                $locked->update([
+                    "midnight_check_{$slot}_at" => $now,
+                    "midnight_check_{$slot}_lat" => $latitude,
+                    "midnight_check_{$slot}_lng" => $longitude,
+                    "midnight_check_{$slot}_distance_meters" => $geofence['distance_meters'],
+                    "midnight_check_{$slot}_photo_path" => $storedPhotoPath,
+                    "midnight_check_{$slot}_late_minutes" => $checkpointLateMinutes,
+                ]);
+
+                return $locked->fresh(['user', 'office', 'shift']);
+            });
+
+            $this->telegramNotificationService->dispatchAttendanceNotification($updated, "midnight_check_{$slot}");
+
+            return $updated;
         } catch (Throwable $exception) {
             $this->photoService->deleteQuietly($storedPhotoPath);
 

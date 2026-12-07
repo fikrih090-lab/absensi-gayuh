@@ -57,6 +57,50 @@
             </div>
         </div>
 
+        <div x-show="inspected?.requiresMidnight || inspected?.midnight1At || inspected?.midnight2At" x-cloak class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="text-xs font-bold text-primary-dark">Absen Tengah Malam (Shift Malam NOC / Helpdesk)</p>
+                <span x-show="inspected?.midnightCompletion" class="rounded-full bg-primary-soft px-2.5 py-0.5 text-[11px] font-bold text-primary-dark" x-text="inspected?.midnightCompletion"></span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="rounded-xl bg-surface-muted p-3 space-y-2 border border-border">
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="text-xs font-bold text-primary-dark">
+                            Tengah Malam 1 (<span x-text="inspected?.midnight1At || '--:--'"></span>)
+                        </p>
+                        <span x-show="inspected?.midnight1Target" class="text-[11px] font-semibold text-ink-muted" x-text="'Target ' + inspected?.midnight1Target"></span>
+                    </div>
+                    <template x-if="inspected?.midnight1PhotoUrl">
+                        <img :src="inspected.midnight1PhotoUrl" alt="Foto selfie tengah malam 1" class="w-full aspect-[4/3] object-cover rounded-lg bg-primary-dark/10">
+                    </template>
+                    <template x-if="!inspected?.midnight1PhotoUrl">
+                        <div class="aspect-[4/3] rounded-lg bg-border/60 flex items-center justify-center text-xs font-medium text-ink-muted">Belum diisi</div>
+                    </template>
+                    <p x-show="inspected?.midnight1At" class="text-[11px] font-semibold text-ink-muted">
+                        <span x-text="inspected?.midnight1Late > 0 ? ('Lewat target +' + inspected.midnight1Late + ' mnt (Bebas Denda Rp 0)') : 'Tepat waktu (Bebas Denda Rp 0)'"></span>
+                    </p>
+                </div>
+
+                <div class="rounded-xl bg-surface-muted p-3 space-y-2 border border-border">
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="text-xs font-bold text-primary-dark">
+                            Tengah Malam 2 (<span x-text="inspected?.midnight2At || '--:--'"></span>)
+                        </p>
+                        <span x-show="inspected?.midnight2Target" class="text-[11px] font-semibold text-ink-muted" x-text="'Target ' + inspected?.midnight2Target"></span>
+                    </div>
+                    <template x-if="inspected?.midnight2PhotoUrl">
+                        <img :src="inspected.midnight2PhotoUrl" alt="Foto selfie tengah malam 2" class="w-full aspect-[4/3] object-cover rounded-lg bg-primary-dark/10">
+                    </template>
+                    <template x-if="!inspected?.midnight2PhotoUrl">
+                        <div class="aspect-[4/3] rounded-lg bg-border/60 flex items-center justify-center text-xs font-medium text-ink-muted">Belum diisi</div>
+                    </template>
+                    <p x-show="inspected?.midnight2At" class="text-[11px] font-semibold text-ink-muted">
+                        <span x-text="inspected?.midnight2Late > 0 ? ('Lewat target +' + inspected.midnight2Late + ' mnt (Bebas Denda Rp 0)') : 'Tepat waktu (Bebas Denda Rp 0)'"></span>
+                    </p>
+                </div>
+            </div>
+        </div>
+
         <div x-show="inspectedMapUrl" class="overflow-hidden rounded-xl border border-border h-44 bg-surface-muted">
             <iframe :src="inspectedMapUrl" class="h-full w-full border-0" title="Lokasi GPS karyawan" loading="lazy"></iframe>
         </div>

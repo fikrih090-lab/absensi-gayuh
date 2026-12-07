@@ -160,7 +160,12 @@ class TelegramNotificationService
             'destination_source' => $destination['source'],
         ];
 
-        $photoPath = $eventType === 'clock_out' ? $attendance->photo_out_path : $attendance->photo_in_path;
+        $photoPath = match ($eventType) {
+            'clock_out' => $attendance->photo_out_path,
+            'midnight_check_1' => $attendance->midnight_check_1_photo_path,
+            'midnight_check_2' => $attendance->midnight_check_2_photo_path,
+            default => $attendance->photo_in_path,
+        };
         $photoAttachment = $this->photoService->prepareTelegramPhoto($photoPath, "selfie-{$eventType}");
 
         if ($photoAttachment !== null) {
@@ -278,17 +283,29 @@ class TelegramNotificationService
     public function formatMessage(Attendance $attendance, string $eventType, ?int $attemptNumber = null): string
     {
         $isClockOut = $eventType === 'clock_out';
+        $isMidnight1 = $eventType === 'midnight_check_1';
+        $isMidnight2 = $eventType === 'midnight_check_2';
+        $isMidnight = $isMidnight1 || $isMidnight2;
         $resolvedAttempt = $attemptNumber ?? max(1, (int) ($attendance->clock_in_count ?? 1));
-
-        $title = $isClockOut
-            ? 'ABSEN PULANG (CLOCK-OUT)'
-            : ($resolvedAttempt > 1
-                ? "ABSEN MASUK (CLOCK-IN) - Absen Ulang #{$resolvedAttempt}"
-                : 'ABSEN MASUK (CLOCK-IN)');
 
         $user = $attendance->user;
         $shift = $attendance->shift;
         $office = $attendance->office;
+
+        if ($isMidnight) {
+            $slot = $isMidnight2 ? 2 : 1;
+            $targets = $user?->midnightCheckpointTargets();
+            $targetLabel = $targets !== null ? ($targets[$slot].' WIB') : '';
+            $title = $targetLabel !== ''
+                ? "ABSEN TENGAH MALAM {$slot} ({$targetLabel})"
+                : "ABSEN TENGAH MALAM {$slot}";
+        } elseif ($isClockOut) {
+            $title = 'ABSEN PULANG (CLOCK-OUT)';
+        } else {
+            $title = $resolvedAttempt > 1
+                ? "ABSEN MASUK (CLOCK-IN) - Absen Ulang #{$resolvedAttempt}"
+                : 'ABSEN MASUK (CLOCK-IN)';
+        }
 
         $employeeName = e($user?->name ?? 'Karyawan');
         $employeeCode = e($user?->employee_code ?? '-');
@@ -308,7 +325,29 @@ class TelegramNotificationService
             "<b>Shift:</b> {$shiftLabel}",
         ];
 
-        if ($isClockOut) {
+        if ($isMidnight) {
+            $slot = $isMidnight2 ? 2 : 1;
+            $recordedAt = $isMidnight2 ? $attendance->midnight_check_2_at : $attendance->midnight_check_1_at;
+            $lateMinutes = (int) ($isMidnight2 ? $attendance->midnight_check_2_late_minutes : $attendance->midnight_check_1_late_minutes);
+            $distance = $isMidnight2 ? $attendance->midnight_check_2_distance_meters : $attendance->midnight_check_1_distance_meters;
+            $lat = $isMidnight2 ? $attendance->midnight_check_2_lat : $attendance->midnight_check_1_lat;
+            $lng = $isMidnight2 ? $attendance->midnight_check_2_lng : $attendance->midnight_check_1_lng;
+
+            $timeLabel = $recordedAt?->format('H:i:s') ?? '--:--:--';
+            $statusText = $lateMinutes > 0
+                ? "Lewat Target (+{$lateMinutes} menit, Bebas Denda)"
+                : 'Tepat Waktu (Bebas Denda)';
+            $distanceLabel = $distance !== null ? " ({$distance}m)" : '';
+
+            $lines[] = "<b>Waktu Checkpoint {$slot}:</b> {$timeLabel} WIB";
+            $lines[] = "<b>Status:</b> {$statusText}";
+            $lines[] = "<b>Lokasi:</b> {$officeName}{$distanceLabel}";
+
+            if ($lat !== null && $lng !== null) {
+                $coords = sprintf('%.6f, %.6f', (float) $lat, (float) $lng);
+                $lines[] = "<b>Koordinat:</b> <code>{$coords}</code>";
+            }
+        } elseif ($isClockOut) {
             $clockInTime = $attendance->clock_in_at?->format('H:i:s') ?? '--:--:--';
             $clockOutTime = $attendance->clock_out_at?->format('H:i:s') ?? '--:--:--';
             $duration = e($attendance->formattedWorkDuration() ?? '-');

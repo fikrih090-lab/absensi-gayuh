@@ -154,6 +154,39 @@ class User extends Authenticatable
         return preg_match('/\b(noc|admin(?:istrasi)?|help\s*desk)\b/i', trim((string) $this->division)) === 1;
     }
 
+    public function isNocDivision(): bool
+    {
+        return preg_match('/\bnoc\b/i', trim((string) $this->division)) === 1;
+    }
+
+    public function isHelpdeskDivision(): bool
+    {
+        return preg_match('/\bhelp\s*desk\b/i', trim((string) $this->division)) === 1;
+    }
+
+    public function hasMidnightCheckpoints(): bool
+    {
+        return $this->isNocDivision() || $this->isHelpdeskDivision();
+    }
+
+    /**
+     * Return division-specific midnight checkpoint target times (WIB HH:MM) for Night Shift.
+     *
+     * @return array{1: string, 2: string}|null
+     */
+    public function midnightCheckpointTargets(): ?array
+    {
+        if ($this->isNocDivision()) {
+            return [1 => '03:00', 2 => '06:00'];
+        }
+
+        if ($this->isHelpdeskDivision()) {
+            return [1 => '04:00', 2 => '07:00'];
+        }
+
+        return null;
+    }
+
     /**
      * @param  Builder<User>  $query
      * @return Builder<User>

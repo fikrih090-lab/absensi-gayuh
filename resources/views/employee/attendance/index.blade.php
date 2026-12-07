@@ -17,11 +17,16 @@
         'selectedShiftId' => $shift?->id,
         'activeShiftName' => $shift?->name,
         'activeShiftRange' => $shift?->formattedTimeRange(),
+        'activeShiftIsNight' => (bool) ($shift?->isNightShift() ?? false),
         'minClockOutTimestampMs' => $minClockOutTimestampMs ?? null,
         'minClockOutLabel' => $minClockOutLabel ?? null,
+        'hasMidnightDivision' => $user->hasMidnightCheckpoints(),
+        'midnightTargets' => $user->midnightCheckpointTargets(),
+        'midnightCheckpoints' => $midnightCheckpoints ?? null,
         'serverTimestampMs' => $now->timestamp * 1000,
         'clockInUrl' => $clockInRoute,
         'clockOutUrl' => $clockOutRoute,
+        'midnightCheckUrl' => $midnightCheckRoute ?? null,
         'csrfToken' => csrf_token(),
         'brandLogoUrl' => $brandLogoUrl ?? asset('images/logo-gayuh.png'),
         'brandLogoFallbackUrl' => $brandLogoFallbackUrl ?? asset('images/logo-gayuh.webp'),
@@ -129,7 +134,8 @@
                     <p class="font-bold" x-text="submitSuccess"></p>
                     <template x-if="lastResponseData">
                         <p class="text-xs text-primary-dark">
-                            Tercatat pukul <strong x-text="lastResponseData.clock_out_at || lastResponseData.clock_in_at"></strong> WIB
+                            Tercatat pukul <strong x-text="lastResponseData.recorded_at || lastResponseData.clock_out_at || lastResponseData.clock_in_at"></strong> WIB
+                            <span x-show="lastResponseData.slot"> &middot; Checkpoint <strong x-text="lastResponseData.slot"></strong> (Bebas Denda Rp 0)</span>
                             <span x-show="lastResponseData.shift_name"> &middot; Shift: <strong x-text="lastResponseData.shift_name"></strong></span>
                             <span x-show="lastResponseData.status_label"> &middot; Status: <strong x-text="lastResponseData.status_label"></strong></span>
                             <span x-show="lastResponseData.work_duration"> &middot; Durasi: <strong x-text="lastResponseData.work_duration"></strong></span>
@@ -162,6 +168,86 @@
                         <p class="text-xs text-ink-muted leading-relaxed" x-text="clockInCount > 0
                             ? 'Sudah tercatat masuk (' + clockInCount + 'x). Absen masuk ulang akan menggantikan catatan sebelumnya sebagai data resmi.'
                             : 'Catat jam masuk kerja hari ini beserta foto selfie ber-watermark dan verifikasi GPS.'"></p>
+                    </button>
+
+                    <button
+                        type="button"
+                        role="radio"
+                        x-show="showMidnightSlots"
+                        x-cloak
+                        :aria-checked="(selectedAction === 'midnight_1').toString()"
+                        :disabled="!canSelectMidnight(1)"
+                        @click="chooseAction('midnight_1')"
+                        :class="selectedAction === 'midnight_1'
+                            ? 'border-primary bg-primary-soft ring-2 ring-primary'
+                            : (isMidnightRecorded(1)
+                                ? 'border-success/35 bg-success-soft/50 cursor-default'
+                                : (canSelectMidnight(1)
+                                    ? 'border-border bg-surface-muted hover:bg-primary-soft/50 cursor-pointer'
+                                    : 'border-border bg-surface-subtle opacity-70 cursor-not-allowed'))"
+                        class="min-h-[96px] rounded-2xl border p-4 text-left transition flex flex-col justify-between gap-2"
+                    >
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <span class="inline-flex items-center gap-2 text-sm font-bold text-primary-dark">
+                                    <x-nav-icon name="clock" class="h-4.5 w-4.5 text-accent-strong shrink-0" aria-hidden="true" />
+                                    <span>Absen Tengah Malam 1</span>
+                                </span>
+                                <span class="mt-0.5 block text-[11px] font-semibold text-ink-muted tabular-nums">
+                                    Target <span x-text="midnightTargetTime(1)"></span> WIB &middot; Bebas Denda
+                                </span>
+                            </div>
+                            <span
+                                class="rounded-md px-2 py-0.5 text-[11px] font-bold shrink-0"
+                                :class="selectedAction === 'midnight_1'
+                                    ? 'bg-primary text-white'
+                                    : (isMidnightRecorded(1)
+                                        ? 'bg-success-soft text-success'
+                                        : (canSelectMidnight(1) ? 'bg-accent text-primary-dark' : 'bg-surface text-ink-muted border border-border'))"
+                                x-text="midnightSlotBadge(1)"
+                            ></span>
+                        </div>
+                        <p class="text-xs text-ink-muted leading-relaxed" x-text="midnightSlotDescription(1)"></p>
+                    </button>
+
+                    <button
+                        type="button"
+                        role="radio"
+                        x-show="showMidnightSlots"
+                        x-cloak
+                        :aria-checked="(selectedAction === 'midnight_2').toString()"
+                        :disabled="!canSelectMidnight(2)"
+                        @click="chooseAction('midnight_2')"
+                        :class="selectedAction === 'midnight_2'
+                            ? 'border-primary bg-primary-soft ring-2 ring-primary'
+                            : (isMidnightRecorded(2)
+                                ? 'border-success/35 bg-success-soft/50 cursor-default'
+                                : (canSelectMidnight(2)
+                                    ? 'border-border bg-surface-muted hover:bg-primary-soft/50 cursor-pointer'
+                                    : 'border-border bg-surface-subtle opacity-70 cursor-not-allowed'))"
+                        class="min-h-[96px] rounded-2xl border p-4 text-left transition flex flex-col justify-between gap-2"
+                    >
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <span class="inline-flex items-center gap-2 text-sm font-bold text-primary-dark">
+                                    <x-nav-icon name="clock" class="h-4.5 w-4.5 text-accent-strong shrink-0" aria-hidden="true" />
+                                    <span>Absen Tengah Malam 2</span>
+                                </span>
+                                <span class="mt-0.5 block text-[11px] font-semibold text-ink-muted tabular-nums">
+                                    Target <span x-text="midnightTargetTime(2)"></span> WIB &middot; Bebas Denda
+                                </span>
+                            </div>
+                            <span
+                                class="rounded-md px-2 py-0.5 text-[11px] font-bold shrink-0"
+                                :class="selectedAction === 'midnight_2'
+                                    ? 'bg-primary text-white'
+                                    : (isMidnightRecorded(2)
+                                        ? 'bg-success-soft text-success'
+                                        : (canSelectMidnight(2) ? 'bg-accent text-primary-dark' : 'bg-surface text-ink-muted border border-border'))"
+                                x-text="midnightSlotBadge(2)"
+                            ></span>
+                        </div>
+                        <p class="text-xs text-ink-muted leading-relaxed" x-text="midnightSlotDescription(2)"></p>
                     </button>
 
                     <button
@@ -209,11 +295,7 @@
                         class="w-full min-h-[52px] rounded-2xl px-5 py-3.5 text-sm font-bold transition flex items-center justify-center gap-2.5 cursor-pointer disabled:cursor-not-allowed"
                     >
                         <x-nav-icon name="camera" class="h-5 w-5" aria-hidden="true" />
-                        <span x-text="selectedAction === 'clock_in'
-                            ? (clockInCount > 0 ? 'Buka Kamera Layar Penuh (Absen Masuk Ulang)' : 'Buka Kamera Layar Penuh (Absen Masuk)')
-                            : (selectedAction === 'clock_out'
-                                ? 'Buka Kamera Layar Penuh (Absen Pulang)'
-                                : 'Pilih Absen Masuk atau Absen Pulang Terlebih Dahulu')"></span>
+                        <span x-text="openCameraButtonLabel">Pilih Absen Masuk atau Absen Pulang Terlebih Dahulu</span>
                     </button>
 
                     <p x-show="!selectedAction" class="text-xs text-center text-ink-muted">
@@ -258,7 +340,7 @@
                             <span class="block text-xs text-ink-muted">Nama Shift</span>
                             <span
                                 class="mt-0.5 block font-bold text-primary-dark"
-                                x-text="(isDynamicShift && selectedAction !== 'clock_out' && selectedShift) ? selectedShift.name : (activeShiftName || @js($shift->name))"
+                                x-text="(isDynamicShift && selectedAction !== 'clock_out' && selectedAction !== 'midnight_1' && selectedAction !== 'midnight_2' && selectedShift) ? selectedShift.name : (activeShiftName || @js($shift->name))"
                             >
                                 {{ $shift->name }}
                             </span>
@@ -267,7 +349,7 @@
                             <span class="block text-xs text-ink-muted">Jam Kerja</span>
                             <span
                                 class="mt-0.5 block font-bold text-primary-dark tabular-nums"
-                                x-text="(isDynamicShift && selectedAction !== 'clock_out' && selectedShift) ? selectedShift.time_range : (activeShiftRange || @js($shift->formattedTimeRange()))"
+                                x-text="(isDynamicShift && selectedAction !== 'clock_out' && selectedAction !== 'midnight_1' && selectedAction !== 'midnight_2' && selectedShift) ? selectedShift.time_range : (activeShiftRange || @js($shift->formattedTimeRange()))"
                             >
                                 {{ $shift->formattedTimeRange() }}
                             </span>
@@ -276,7 +358,7 @@
                             <span class="block text-xs text-ink-muted">Toleransi Telat</span>
                             <span
                                 class="mt-0.5 block font-bold text-primary-dark"
-                                x-text="((isDynamicShift && selectedAction !== 'clock_out' && selectedShift) ? selectedShift.late_tolerance_minutes : {{ $shift->late_tolerance_minutes }}) + ' menit'"
+                                x-text="((isDynamicShift && selectedAction !== 'clock_out' && selectedAction !== 'midnight_1' && selectedAction !== 'midnight_2' && selectedShift) ? selectedShift.late_tolerance_minutes : {{ $shift->late_tolerance_minutes }}) + ' menit'"
                             >
                                 {{ $shift->late_tolerance_minutes }} menit
                             </span>
@@ -293,7 +375,7 @@
                 @endif
 
                 @if (($isDynamicShift ?? false) && count($shiftOptions ?? []) > 0)
-                    <div x-show="selectedAction !== 'clock_out'" class="mt-4 pt-4 border-t border-border space-y-2.5">
+                    <div x-show="selectedAction !== 'clock_out' && selectedAction !== 'midnight_1' && selectedAction !== 'midnight_2'" class="mt-4 pt-4 border-t border-border space-y-2.5">
                         <div>
                             <p class="text-xs font-bold text-primary-dark">Pilih Shift Masuk (Otomatis / Manual)</p>
                             <p class="text-[11px] text-ink-muted mt-0.5">
@@ -353,6 +435,16 @@
                             <div>
                                 <span class="text-ink-muted">Pulang:</span>
                                 <strong class="text-primary-dark tabular-nums">{{ $activeAttendance->clock_out_at?->format('H:i:s') ?? '--:--:--' }}</strong>
+                            </div>
+                        </div>
+                        <div x-show="midnightCheckpoints?.eligible" x-cloak class="grid grid-cols-2 gap-2 pt-1">
+                            <div class="rounded-xl bg-surface-muted px-3 py-2 border border-border">
+                                <span class="block text-[11px] text-ink-muted">Tengah Malam 1 (<span x-text="midnightTargetTime(1)"></span>)</span>
+                                <strong class="text-primary-dark tabular-nums" x-text="midnightSlot(1)?.recorded_at || 'Belum diisi'"></strong>
+                            </div>
+                            <div class="rounded-xl bg-surface-muted px-3 py-2 border border-border">
+                                <span class="block text-[11px] text-ink-muted">Tengah Malam 2 (<span x-text="midnightTargetTime(2)"></span>)</span>
+                                <strong class="text-primary-dark tabular-nums" x-text="midnightSlot(2)?.recorded_at || 'Belum diisi'"></strong>
                             </div>
                         </div>
                         <div x-show="hasOpenSession && minClockOutLabel" x-cloak>

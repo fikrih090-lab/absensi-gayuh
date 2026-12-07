@@ -81,6 +81,8 @@
                     <tbody class="divide-y divide-border">
                         @foreach ($attendances as $att)
                         @php
+                        $requiresMidnight = $att->requiresMidnightCheckpoints();
+                        $midnightTargets = $att->midnightCheckpointTargets();
                         $previewPayload = [
                         'date' => $att->work_date->translatedFormat('l, d F Y'),
                         'shift' => $att->shift?->name ?? '-',
@@ -93,6 +95,16 @@
                         'isMissingClockOut' => $att->is_missing_clock_out,
                         'photoInUrl' => $att->photoInUrl(),
                         'photoOutUrl' => $att->photoOutUrl(),
+                        'requiresMidnight' => $requiresMidnight,
+                        'midnightCompletion' => $att->midnightCompletionLabel(),
+                        'midnight1Target' => $midnightTargets[1] ?? null,
+                        'midnight1At' => $att->midnight_check_1_at?->format('H:i:s'),
+                        'midnight1Late' => (int) ($att->midnight_check_1_late_minutes ?? 0),
+                        'midnight1PhotoUrl' => $att->photoMidnightCheck1Url(),
+                        'midnight2Target' => $midnightTargets[2] ?? null,
+                        'midnight2At' => $att->midnight_check_2_at?->format('H:i:s'),
+                        'midnight2Late' => (int) ($att->midnight_check_2_late_minutes ?? 0),
+                        'midnight2PhotoUrl' => $att->photoMidnightCheck2Url(),
                         ];
                         @endphp
                         <tr @class(['hover:bg-surface-subtle transition', 'bg-danger-soft/35'=> $att->is_missing_clock_out])>
@@ -104,6 +116,11 @@
                                 <p class="font-bold text-primary-dark">{{ $att->clock_in_at?->format('H:i') ?? '--:--' }}</p>
                                 @if ($att->distance_in_meters !== null)
                                 <p class="text-xs text-ink-muted">Jarak {{ $att->distance_in_meters }}m</p>
+                                @endif
+                                @if ($requiresMidnight || $att->midnight_check_1_at || $att->midnight_check_2_at)
+                                <p class="text-[11px] font-semibold text-primary-dark mt-0.5">
+                                    TM1: {{ $att->midnight_check_1_at?->format('H:i') ?? '--:--' }} &middot; TM2: {{ $att->midnight_check_2_at?->format('H:i') ?? '--:--' }}
+                                </p>
                                 @endif
                             </td>
                             <td class="px-5 py-4 tabular-nums font-bold {{ $att->is_missing_clock_out ? 'text-danger' : 'text-primary-dark' }}">
@@ -118,6 +135,11 @@
                                     @if ($att->is_missing_clock_out)
                                     <span class="inline-flex items-center rounded-full bg-danger-soft border border-danger/35 px-2.5 py-0.5 text-[11px] font-bold text-danger">
                                         Tidak Absen Pulang
+                                    </span>
+                                    @endif
+                                    @if ($requiresMidnight)
+                                    <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold {{ $att->completedNightStepsCount() === 4 ? 'bg-success-soft text-success' : 'bg-primary-soft text-primary-dark' }}">
+                                        {{ $att->midnightCompletionLabel() }}
                                     </span>
                                     @endif
                                     @if ($att->late_minutes > 0)
@@ -143,6 +165,8 @@
             <div class="md:hidden divide-y divide-border">
                 @foreach ($attendances as $att)
                 @php
+                $requiresMidnight = $att->requiresMidnightCheckpoints();
+                $midnightTargets = $att->midnightCheckpointTargets();
                 $previewPayload = [
                 'date' => $att->work_date->translatedFormat('l, d F Y'),
                 'shift' => $att->shift?->name ?? '-',
@@ -155,6 +179,16 @@
                 'isMissingClockOut' => $att->is_missing_clock_out,
                 'photoInUrl' => $att->photoInUrl(),
                 'photoOutUrl' => $att->photoOutUrl(),
+                'requiresMidnight' => $requiresMidnight,
+                'midnightCompletion' => $att->midnightCompletionLabel(),
+                'midnight1Target' => $midnightTargets[1] ?? null,
+                'midnight1At' => $att->midnight_check_1_at?->format('H:i:s'),
+                'midnight1Late' => (int) ($att->midnight_check_1_late_minutes ?? 0),
+                'midnight1PhotoUrl' => $att->photoMidnightCheck1Url(),
+                'midnight2Target' => $midnightTargets[2] ?? null,
+                'midnight2At' => $att->midnight_check_2_at?->format('H:i:s'),
+                'midnight2Late' => (int) ($att->midnight_check_2_late_minutes ?? 0),
+                'midnight2PhotoUrl' => $att->photoMidnightCheck2Url(),
                 ];
                 @endphp
                 <div @class(['p-4 space-y-2.5', 'bg-danger-soft/35'=> $att->is_missing_clock_out])>
@@ -187,6 +221,19 @@
                             <span class="font-bold text-primary-dark">{{ $att->formattedWorkDuration() ?? '-' }}</span>
                         </div>
                     </div>
+
+                    @if ($requiresMidnight || $att->midnight_check_1_at || $att->midnight_check_2_at)
+                    <div class="grid grid-cols-2 gap-2 rounded-xl bg-primary-soft/60 border border-primary/20 p-2.5 text-center text-xs tabular-nums">
+                        <div>
+                            <span class="block text-[11px] text-ink-muted">Tengah Malam 1</span>
+                            <span class="font-bold text-primary-dark">{{ $att->midnight_check_1_at?->format('H:i') ?? '--:--' }}</span>
+                        </div>
+                        <div>
+                            <span class="block text-[11px] text-ink-muted">Tengah Malam 2</span>
+                            <span class="font-bold text-primary-dark">{{ $att->midnight_check_2_at?->format('H:i') ?? '--:--' }}</span>
+                        </div>
+                    </div>
+                    @endif
 
                     <div class="flex items-center justify-between text-xs pt-0.5">
                         <span class="text-ink-muted">
@@ -260,6 +307,44 @@
                                 :class="selectedItem?.isMissingClockOut ? 'text-danger' : 'text-ink-muted'"
                                 x-text="selectedItem?.isMissingClockOut ? 'Tidak Absen Pulang' : 'Belum absen pulang'"></div>
                         </template>
+                    </div>
+                </div>
+
+                <div x-show="selectedItem?.requiresMidnight || selectedItem?.midnight1At || selectedItem?.midnight2At" x-cloak class="mt-4 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <p class="text-xs font-bold text-primary-dark">Absen Tengah Malam (Shift Malam)</p>
+                        <span x-show="selectedItem?.midnightCompletion" class="rounded-full bg-primary-soft px-2.5 py-0.5 text-[11px] font-bold text-primary-dark" x-text="selectedItem?.midnightCompletion"></span>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div class="rounded-xl bg-surface-muted p-3 space-y-2 border border-border">
+                            <p class="text-xs font-bold text-primary-dark">
+                                Tengah Malam 1 (<span x-text="selectedItem?.midnight1At || '--:--'"></span>)
+                            </p>
+                            <template x-if="selectedItem?.midnight1PhotoUrl">
+                                <img :src="selectedItem.midnight1PhotoUrl" alt="Foto selfie tengah malam 1" class="w-full aspect-[4/3] object-cover rounded-lg bg-primary-dark/10">
+                            </template>
+                            <template x-if="!selectedItem?.midnight1PhotoUrl">
+                                <div class="aspect-[4/3] rounded-lg bg-border/60 flex items-center justify-center text-xs font-medium text-ink-muted">Belum diisi</div>
+                            </template>
+                            <p x-show="selectedItem?.midnight1At" class="text-[11px] font-semibold text-ink-muted">
+                                <span x-text="selectedItem?.midnight1Late > 0 ? ('Lewat target +' + selectedItem.midnight1Late + ' mnt (Bebas Denda Rp 0)') : 'Tepat waktu (Bebas Denda Rp 0)'"></span>
+                            </p>
+                        </div>
+
+                        <div class="rounded-xl bg-surface-muted p-3 space-y-2 border border-border">
+                            <p class="text-xs font-bold text-primary-dark">
+                                Tengah Malam 2 (<span x-text="selectedItem?.midnight2At || '--:--'"></span>)
+                            </p>
+                            <template x-if="selectedItem?.midnight2PhotoUrl">
+                                <img :src="selectedItem.midnight2PhotoUrl" alt="Foto selfie tengah malam 2" class="w-full aspect-[4/3] object-cover rounded-lg bg-primary-dark/10">
+                            </template>
+                            <template x-if="!selectedItem?.midnight2PhotoUrl">
+                                <div class="aspect-[4/3] rounded-lg bg-border/60 flex items-center justify-center text-xs font-medium text-ink-muted">Belum diisi</div>
+                            </template>
+                            <p x-show="selectedItem?.midnight2At" class="text-[11px] font-semibold text-ink-muted">
+                                <span x-text="selectedItem?.midnight2Late > 0 ? ('Lewat target +' + selectedItem.midnight2Late + ' mnt (Bebas Denda Rp 0)') : 'Tepat waktu (Bebas Denda Rp 0)'"></span>
+                            </p>
+                        </div>
                     </div>
                 </div>
 

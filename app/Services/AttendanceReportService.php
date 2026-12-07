@@ -31,7 +31,7 @@ class AttendanceReportService
             ->with([
                 'user:id,employee_code,name,division',
                 'office:id,name',
-                'shift:id,name',
+                'shift:id,name,start_time,end_time,is_overnight',
                 'penalties' => fn ($q) => $q
                     ->where('is_waived', false)
                     ->select(['id', 'attendance_id', 'amount', 'leave_deduction_days', 'penalty_type']),

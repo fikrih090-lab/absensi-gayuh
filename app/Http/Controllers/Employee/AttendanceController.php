@@ -6,6 +6,9 @@ use App\Enums\AttendanceStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Employee\ClockInRequest;
 use App\Http\Requests\Employee\ClockOutRequest;
+use App\Http\Requests\Employee\MidnightCheckRequest;
+use App\Models\Attendance;
+use App\Models\User;
 use App\Services\AttendanceService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -68,6 +71,7 @@ class AttendanceController extends Controller
             ? $this->attendanceService->resolveMinimumClockOutAt($openSession)
             : null;
         $minClockOutLabel = $this->formatClockOutLabel($minClockOutAt, $now);
+        $midnightCheckpointPayload = $this->buildMidnightCheckpointPayload($user, $openSession);
 
         $isHrd = $user->isHrd();
 
@@ -84,10 +88,12 @@ class AttendanceController extends Controller
             'clockInCount' => (int) ($activeAttendance?->clock_in_count ?? 0),
             'minClockOutTimestampMs' => $minClockOutAt !== null ? $minClockOutAt->timestamp * 1000 : null,
             'minClockOutLabel' => $minClockOutLabel,
+            'midnightCheckpoints' => $midnightCheckpointPayload,
             'mode' => $mode,
             'pageTitle' => $isHrd ? 'Absensi Saya (Live Selfie)' : 'Absensi Live Selfie',
             'clockInRoute' => $isHrd ? route('admin.attendance.clock-in') : route('employee.attendance.clock-in'),
             'clockOutRoute' => $isHrd ? route('admin.attendance.clock-out') : route('employee.attendance.clock-out'),
+            'midnightCheckRoute' => $isHrd ? route('admin.attendance.midnight-check') : route('employee.attendance.midnight-check'),
             'historyRoute' => $isHrd ? route('admin.attendance.history') : route('employee.attendance.history'),
             'brandLogoUrl' => asset('images/logo-gayuh.png'),
             'brandLogoFallbackUrl' => asset('images/logo-gayuh.webp'),
@@ -136,6 +142,7 @@ class AttendanceController extends Controller
                 'is_overnight' => $attendance->shift?->isOvernightShift() ?? false,
                 'min_clock_out_timestamp_ms' => $minClockOutAt !== null ? $minClockOutAt->timestamp * 1000 : null,
                 'min_clock_out_label' => $this->formatClockOutLabel($minClockOutAt, $now),
+                'midnight_checkpoints' => $this->buildMidnightCheckpointPayload($request->user(), $attendance),
                 'photo_in_url' => $attendance->photoInUrl(),
                 'is_flagged' => $attendance->is_flagged,
             ],
@@ -168,6 +175,42 @@ class AttendanceController extends Controller
         ], 200);
     }
 
+    public function midnightCheck(MidnightCheckRequest $request): JsonResponse
+    {
+        $slot = (int) $request->validated('slot');
+
+        $attendance = $this->attendanceService->recordMidnightCheck(
+            user: $request->user(),
+            slot: $slot,
+            latitude: (float) $request->validated('latitude'),
+            longitude: (float) $request->validated('longitude'),
+            accuracy: (float) $request->validated('accuracy'),
+            photo: $request->file('photo'),
+            clientStamped: $request->boolean('client_stamped'),
+        );
+
+        $recordedAt = $slot === 2 ? $attendance->midnight_check_2_at : $attendance->midnight_check_1_at;
+        $lateMinutes = (int) ($slot === 2 ? $attendance->midnight_check_2_late_minutes : $attendance->midnight_check_1_late_minutes);
+        $photoUrl = $slot === 2 ? $attendance->photoMidnightCheck2Url() : $attendance->photoMidnightCheck1Url();
+        $targets = $request->user()->midnightCheckpointTargets();
+        $targetTime = $targets[$slot] ?? '-';
+
+        return response()->json([
+            'message' => "Absen Tengah Malam {$slot} (target {$targetTime} WIB) berhasil dicatat (bebas denda).",
+            'data' => [
+                'id' => $attendance->id,
+                'slot' => $slot,
+                'target_time' => $targetTime,
+                'recorded_at' => $recordedAt?->format('H:i:s'),
+                'late_minutes' => $lateMinutes,
+                'penalty_amount' => 0,
+                'shift_name' => $attendance->shift?->name,
+                'photo_url' => $photoUrl,
+                'midnight_checkpoints' => $this->buildMidnightCheckpointPayload($request->user(), $attendance),
+            ],
+        ], 201);
+    }
+
     public function history(Request $request): View
     {
         $user = $request->user();
@@ -181,7 +224,7 @@ class AttendanceController extends Controller
         }
 
         $attendances = $user->attendances()
-            ->with(['office:id,name', 'shift:id,name'])
+            ->with(['user:id,division', 'office:id,name', 'shift:id,name,start_time,end_time,is_overnight'])
             ->betweenDates($selectedMonth->startOfMonth(), $selectedMonth->endOfMonth())
             ->orderByDesc('work_date')
             ->orderByDesc('clock_in_at')
@@ -222,5 +265,48 @@ class AttendanceController extends Controller
         }
 
         return $minClockOutAt->format('H:i');
+    }
+
+    /**
+     * @return array{
+     *     eligible: bool,
+     *     slots: array<int, array{
+     *         slot: int,
+     *         target_time: string,
+     *         open_from_ms: int,
+     *         open_from_label: string,
+     *         close_at_ms: int,
+     *         recorded_at: ?string,
+     *         late_minutes: int,
+     *         photo_url: ?string
+     *     }>
+     * }|null
+     */
+    private function buildMidnightCheckpointPayload(User $user, ?Attendance $attendance): ?array
+    {
+        $schedule = $this->attendanceService->resolveMidnightCheckpointSchedule($user, $attendance);
+
+        if ($schedule === null) {
+            return null;
+        }
+
+        $slots = [];
+        foreach ($schedule['slots'] as $slotNumber => $info) {
+            $slots[$slotNumber] = [
+                'slot' => $slotNumber,
+                'target_time' => $info['target_time'],
+                'open_from_ms' => $info['open_from']->timestamp * 1000,
+                'open_from_label' => $info['open_from']->format('H:i'),
+                'close_at_ms' => $info['close_at']->timestamp * 1000,
+                'recorded_at' => $info['recorded_at']?->format('H:i:s'),
+                'late_minutes' => $info['late_minutes'],
+                'photo_url' => $info['photo_url'],
+            ];
+        }
+
+        return [
+            'eligible' => true,
+            'slots' => $slots,
+        ];
     }
 }

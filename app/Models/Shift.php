@@ -53,6 +53,11 @@ class Shift extends Model
         return (bool) $this->is_overnight || ((string) $this->end_time <= (string) $this->start_time);
     }
 
+    public function isNightShift(): bool
+    {
+        return $this->isOvernightShift() || stripos(trim((string) $this->name), 'malam') !== false;
+    }
+
     /**
      * @return array{start: CarbonImmutable, end: CarbonImmutable}
      */

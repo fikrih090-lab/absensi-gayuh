@@ -136,7 +136,7 @@ class DashboardController extends Controller
         string $statusFilter
     ) {
         $query = Attendance::query()
-            ->with(['user:id,employee_code,name,division', 'office:id,name', 'shift:id,name'])
+            ->with(['user:id,employee_code,name,division', 'office:id,name', 'shift:id,name,start_time,end_time,is_overnight'])
             ->latest('clock_in_at')
             ->orderByDesc('id');
 

@@ -27,6 +27,18 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'accuracy_in',
     'distance_in_meters',
     'photo_in_path',
+    'midnight_check_1_at',
+    'midnight_check_1_lat',
+    'midnight_check_1_lng',
+    'midnight_check_1_distance_meters',
+    'midnight_check_1_photo_path',
+    'midnight_check_1_late_minutes',
+    'midnight_check_2_at',
+    'midnight_check_2_lat',
+    'midnight_check_2_lng',
+    'midnight_check_2_distance_meters',
+    'midnight_check_2_photo_path',
+    'midnight_check_2_late_minutes',
     'lat_out',
     'lng_out',
     'photo_out_path',
@@ -57,6 +69,16 @@ class Attendance extends Model
             'lng_in' => 'decimal:8',
             'accuracy_in' => 'float',
             'distance_in_meters' => 'integer',
+            'midnight_check_1_at' => 'datetime',
+            'midnight_check_1_lat' => 'decimal:8',
+            'midnight_check_1_lng' => 'decimal:8',
+            'midnight_check_1_distance_meters' => 'integer',
+            'midnight_check_1_late_minutes' => 'integer',
+            'midnight_check_2_at' => 'datetime',
+            'midnight_check_2_lat' => 'decimal:8',
+            'midnight_check_2_lng' => 'decimal:8',
+            'midnight_check_2_distance_meters' => 'integer',
+            'midnight_check_2_late_minutes' => 'integer',
             'lat_out' => 'decimal:8',
             'lng_out' => 'decimal:8',
             'late_minutes' => 'integer',
@@ -117,6 +139,72 @@ class Attendance extends Model
         return $this->photo_out_path
             ? route('media.attendance', ['attendance' => $this->id, 'type' => 'out'])
             : null;
+    }
+
+    public function photoMidnightCheck1Url(): ?string
+    {
+        return $this->midnight_check_1_photo_path
+            ? route('media.attendance', ['attendance' => $this->id, 'type' => 'midnight_1'])
+            : null;
+    }
+
+    public function photoMidnightCheck2Url(): ?string
+    {
+        return $this->midnight_check_2_photo_path
+            ? route('media.attendance', ['attendance' => $this->id, 'type' => 'midnight_2'])
+            : null;
+    }
+
+    public function requiresMidnightCheckpoints(): bool
+    {
+        $user = $this->relationLoaded('user') ? $this->user : $this->user()->first();
+        $shift = $this->relationLoaded('shift') ? $this->shift : $this->shift()->first();
+
+        return ($user?->hasMidnightCheckpoints() ?? false) && ($shift?->isNightShift() ?? false);
+    }
+
+    /**
+     * @return array{1: string, 2: string}|null
+     */
+    public function midnightCheckpointTargets(): ?array
+    {
+        if (! $this->requiresMidnightCheckpoints()) {
+            return null;
+        }
+
+        $user = $this->relationLoaded('user') ? $this->user : $this->user()->first();
+
+        return $user?->midnightCheckpointTargets();
+    }
+
+    public function completedNightStepsCount(): int
+    {
+        $steps = 0;
+        if ($this->clock_in_at !== null) {
+            $steps++;
+        }
+        if ($this->midnight_check_1_at !== null) {
+            $steps++;
+        }
+        if ($this->midnight_check_2_at !== null) {
+            $steps++;
+        }
+        if ($this->clock_out_at !== null) {
+            $steps++;
+        }
+
+        return $steps;
+    }
+
+    public function midnightCompletionLabel(): ?string
+    {
+        if (! $this->requiresMidnightCheckpoints()) {
+            return null;
+        }
+
+        $count = $this->completedNightStepsCount();
+
+        return $count === 4 ? '4/4 Lengkap' : "{$count}/4 Sesi Malam";
     }
 
     public function workDurationMinutes(): ?int

@@ -332,6 +332,8 @@
                                 <tbody class="divide-y divide-border">
                                     @foreach ($monitoredAttendances as $att)
                                         @php
+                                            $requiresMidnight = $att->requiresMidnightCheckpoints();
+                                            $midnightTargets = $att->midnightCheckpointTargets();
                                             $inspectPayload = [
                                                 'employeeName' => $att->user?->name ?? '-',
                                                 'employeeCode' => $att->user?->employee_code ?? '-',
@@ -352,6 +354,16 @@
                                                 'isMissingClockOut' => $att->is_missing_clock_out,
                                                 'photoInUrl' => $att->photoInUrl(),
                                                 'photoOutUrl' => $att->photoOutUrl(),
+                                                'requiresMidnight' => $requiresMidnight,
+                                                'midnightCompletion' => $att->midnightCompletionLabel(),
+                                                'midnight1Target' => $midnightTargets[1] ?? null,
+                                                'midnight1At' => $att->midnight_check_1_at?->format('H:i:s'),
+                                                'midnight1Late' => (int) ($att->midnight_check_1_late_minutes ?? 0),
+                                                'midnight1PhotoUrl' => $att->photoMidnightCheck1Url(),
+                                                'midnight2Target' => $midnightTargets[2] ?? null,
+                                                'midnight2At' => $att->midnight_check_2_at?->format('H:i:s'),
+                                                'midnight2Late' => (int) ($att->midnight_check_2_late_minutes ?? 0),
+                                                'midnight2PhotoUrl' => $att->photoMidnightCheck2Url(),
                                             ];
                                         @endphp
                                         <tr @class([
@@ -386,6 +398,11 @@
                                                 <p class="text-xs text-ink-muted">
                                                     {{ $att->work_date->format('d M') }} &middot; {{ $att->shift?->name ?? '-' }}
                                                 </p>
+                                                @if ($requiresMidnight || $att->midnight_check_1_at || $att->midnight_check_2_at)
+                                                    <p class="mt-0.5 text-[11px] font-semibold text-primary-dark">
+                                                        TM1: {{ $att->midnight_check_1_at?->format('H:i') ?? '--:--' }} &middot; TM2: {{ $att->midnight_check_2_at?->format('H:i') ?? '--:--' }}
+                                                    </p>
+                                                @endif
                                             </td>
                                             <td class="py-3.5 px-3">
                                                 <p class="font-semibold text-primary-dark">{{ $att->office?->name ?? '-' }}</p>
@@ -399,6 +416,11 @@
                                                     @if ($att->is_missing_clock_out)
                                                         <span class="inline-flex items-center rounded-full bg-danger-soft border border-danger/35 px-2.5 py-0.5 text-[11px] font-bold text-danger">
                                                             Tidak Absen Pulang
+                                                        </span>
+                                                    @endif
+                                                    @if ($requiresMidnight)
+                                                        <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold {{ $att->completedNightStepsCount() === 4 ? 'bg-success-soft text-success' : 'bg-primary-soft text-primary-dark' }}">
+                                                            {{ $att->midnightCompletionLabel() }}
                                                         </span>
                                                     @endif
                                                 </div>

@@ -208,6 +208,8 @@
                                 <th class="px-4 py-3.5 font-bold">Karyawan</th>
                                 <th class="px-3 py-3.5 font-bold">Shift</th>
                                 <th class="px-3 py-3.5 font-bold">Masuk</th>
+                                <th class="px-3 py-3.5 font-bold">Tengah Malam 1</th>
+                                <th class="px-3 py-3.5 font-bold">Tengah Malam 2</th>
                                 <th class="px-3 py-3.5 font-bold">Pulang</th>
                                 <th class="px-3 py-3.5 font-bold">Durasi</th>
                                 <th class="px-3 py-3.5 font-bold">Telat</th>
@@ -221,6 +223,8 @@
                             @php
                             $rowPenalty = (float) $att->penalties->sum('amount');
                             $rowLeaveDeduct = (int) $att->penalties->sum('leave_deduction_days');
+                            $rowRequiresMidnight = $att->requiresMidnightCheckpoints();
+                            $rowMidnightTargets = $att->midnightCheckpointTargets();
                             @endphp
                             <tr @class(['hover:bg-surface-subtle transition', 'bg-danger-soft/35'=> $att->is_missing_clock_out])>
                                 <td class="px-4 py-3 font-bold text-primary-dark">{{ $att->work_date->format('d M Y') }}</td>
@@ -230,6 +234,30 @@
                                 </td>
                                 <td class="px-3 py-3">{{ $att->shift?->name ?? '-' }}</td>
                                 <td class="px-3 py-3 font-bold">{{ $att->clock_in_at?->format('H:i') ?? '-' }}</td>
+                                <td class="px-3 py-3">
+                                    @if ($att->midnight_check_1_at)
+                                    <p class="font-bold text-primary-dark">{{ $att->midnight_check_1_at->format('H:i') }}</p>
+                                    <p class="text-[11px] text-ink-muted">
+                                        {{ $att->midnight_check_1_late_minutes > 0 ? '+'.$att->midnight_check_1_late_minutes.' mnt (Rp 0)' : 'Tepat (Rp 0)' }}
+                                    </p>
+                                    @elseif ($rowRequiresMidnight)
+                                    <span class="text-ink-muted">Belum ({{ $rowMidnightTargets[1] ?? '-' }})</span>
+                                    @else
+                                    <span class="text-ink-muted">-</span>
+                                    @endif
+                                </td>
+                                <td class="px-3 py-3">
+                                    @if ($att->midnight_check_2_at)
+                                    <p class="font-bold text-primary-dark">{{ $att->midnight_check_2_at->format('H:i') }}</p>
+                                    <p class="text-[11px] text-ink-muted">
+                                        {{ $att->midnight_check_2_late_minutes > 0 ? '+'.$att->midnight_check_2_late_minutes.' mnt (Rp 0)' : 'Tepat (Rp 0)' }}
+                                    </p>
+                                    @elseif ($rowRequiresMidnight)
+                                    <span class="text-ink-muted">Belum ({{ $rowMidnightTargets[2] ?? '-' }})</span>
+                                    @else
+                                    <span class="text-ink-muted">-</span>
+                                    @endif
+                                </td>
                                 <td class="px-3 py-3 font-bold {{ $att->is_missing_clock_out ? 'text-danger' : '' }}">
                                     {{ $att->clock_out_at?->format('H:i') ?? ($att->is_missing_clock_out ? 'Tidak Absen Pulang' : '-') }}
                                 </td>
@@ -241,6 +269,11 @@
                                         @if ($att->is_missing_clock_out)
                                         <span class="inline-flex items-center rounded-full bg-danger-soft border border-danger/35 px-2 py-0.5 text-[11px] font-bold text-danger">
                                             Tidak Absen Pulang
+                                        </span>
+                                        @endif
+                                        @if ($rowRequiresMidnight)
+                                        <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold {{ $att->completedNightStepsCount() === 4 ? 'bg-success-soft text-success' : 'bg-primary-soft text-primary-dark' }}">
+                                            {{ $att->midnightCompletionLabel() }}
                                         </span>
                                         @endif
                                     </div>
@@ -266,7 +299,7 @@
                             </tr>
                             @empty
                             <tr>
-                                <td colspan="10" class="px-4 py-8 text-center text-sm text-ink-muted">
+                                <td colspan="12" class="px-4 py-8 text-center text-sm text-ink-muted">
                                     Belum ada catatan log kehadiran pada rentang tanggal ini.
                                 </td>
                             </tr>

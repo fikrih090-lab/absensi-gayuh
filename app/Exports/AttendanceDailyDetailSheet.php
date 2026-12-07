@@ -58,6 +58,9 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
             'Shift',
             'Lokasi Kantor',
             'Clock-In (WIB)',
+            'Tengah Malam 1 (WIB)',
+            'Tengah Malam 2 (WIB)',
+            'Kelengkapan Shift Malam',
             'Clock-Out (WIB)',
             'Durasi Kerja',
             'Telat (Menit)',
@@ -89,6 +92,27 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
 
         $penaltyAmount = (int) round((float) $row->penalties->sum('amount'));
         $leaveDeductionDays = (int) $row->penalties->sum('leave_deduction_days');
+        $requiresMidnight = $row->requiresMidnightCheckpoints();
+
+        $midnight1Label = '-';
+        if ($row->midnight_check_1_at !== null) {
+            $suffix = $row->midnight_check_1_late_minutes > 0
+                ? " (+{$row->midnight_check_1_late_minutes} mnt, Bebas Denda)"
+                : ' (Tepat Waktu)';
+            $midnight1Label = $row->midnight_check_1_at->format('Y-m-d H:i:s').$suffix;
+        } elseif ($requiresMidnight) {
+            $midnight1Label = 'Belum Diisi';
+        }
+
+        $midnight2Label = '-';
+        if ($row->midnight_check_2_at !== null) {
+            $suffix = $row->midnight_check_2_late_minutes > 0
+                ? " (+{$row->midnight_check_2_late_minutes} mnt, Bebas Denda)"
+                : ' (Tepat Waktu)';
+            $midnight2Label = $row->midnight_check_2_at->format('Y-m-d H:i:s').$suffix;
+        } elseif ($requiresMidnight) {
+            $midnight2Label = 'Belum Diisi';
+        }
 
         return [
             $row->work_date->format('Y-m-d'),
@@ -98,6 +122,9 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
             $row->shift?->name ?? '-',
             $row->office?->name ?? '-',
             $row->clock_in_at?->format('Y-m-d H:i:s') ?? '-',
+            $midnight1Label,
+            $midnight2Label,
+            $row->midnightCompletionLabel() ?? '-',
             $clockOutLabel,
             $row->formattedWorkDuration() ?? ($row->is_missing_clock_out ? 'Tidak Absen Pulang' : '-'),
             $row->late_minutes,

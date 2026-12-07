@@ -277,6 +277,8 @@
                 <th>Divisi</th>
                 <th>Shift</th>
                 <th>Masuk</th>
+                <th>TM 1</th>
+                <th>TM 2</th>
                 <th>Pulang</th>
                 <th>Durasi</th>
                 <th class="text-center">Telat</th>
@@ -290,6 +292,10 @@
             @forelse ($report['detail_rows'] as $att)
             @php
             $pdfNotes = [];
+            $pdfRequiresMidnight = $att->requiresMidnightCheckpoints();
+            if ($pdfRequiresMidnight) {
+            $pdfNotes[] = $att->midnightCompletionLabel();
+            }
             if ($att->is_missing_clock_out) {
             $pdfNotes[] = 'Tidak Absen Pulang';
             }
@@ -306,6 +312,24 @@
                 <td>{{ $att->user?->division ?? '-' }}</td>
                 <td>{{ $att->shift?->name ?? '-' }}</td>
                 <td>{{ $att->clock_in_at?->format('H:i') ?? '-' }}</td>
+                <td>
+                    @if ($att->midnight_check_1_at)
+                    {{ $att->midnight_check_1_at->format('H:i') }}@if ($att->midnight_check_1_late_minutes > 0) (+{{ $att->midnight_check_1_late_minutes }}m, Rp 0)@endif
+                    @elseif ($pdfRequiresMidnight)
+                    Belum
+                    @else
+                    -
+                    @endif
+                </td>
+                <td>
+                    @if ($att->midnight_check_2_at)
+                    {{ $att->midnight_check_2_at->format('H:i') }}@if ($att->midnight_check_2_late_minutes > 0) (+{{ $att->midnight_check_2_late_minutes }}m, Rp 0)@endif
+                    @elseif ($pdfRequiresMidnight)
+                    Belum
+                    @else
+                    -
+                    @endif
+                </td>
                 <td class="{{ $att->is_missing_clock_out ? 'badge-missing' : '' }}">
                     {{ $att->clock_out_at?->format('H:i') ?? ($att->is_missing_clock_out ? 'Tidak Absen Pulang' : '-') }}
                 </td>
@@ -325,7 +349,7 @@
             </tr>
             @empty
             <tr>
-                <td colspan="13" class="text-center">Belum ada catatan kehadiran harian pada periode ini.</td>
+                <td colspan="15" class="text-center">Belum ada catatan kehadiran harian pada periode ini.</td>
             </tr>
             @endforelse
         </tbody>

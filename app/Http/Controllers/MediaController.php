@@ -21,6 +21,8 @@ class MediaController extends Controller
         $path = match ($type) {
             'in' => $attendance->photo_in_path,
             'out' => $attendance->photo_out_path,
+            'midnight_1' => $attendance->midnight_check_1_photo_path,
+            'midnight_2' => $attendance->midnight_check_2_photo_path,
             default => null,
         };
 

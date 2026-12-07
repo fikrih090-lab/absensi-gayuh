@@ -68,11 +68,16 @@ function register(Alpine) {
         selectedShiftId: config.selectedShiftId ? Number(config.selectedShiftId) : null,
         activeShiftName: config.activeShiftName || null,
         activeShiftRange: config.activeShiftRange || null,
+        activeShiftIsNight: Boolean(config.activeShiftIsNight),
         minClockOutTimestampMs: config.minClockOutTimestampMs ? Number(config.minClockOutTimestampMs) : null,
         minClockOutLabel: config.minClockOutLabel || null,
+        hasMidnightDivision: Boolean(config.hasMidnightDivision),
+        midnightTargets: config.midnightTargets || null,
+        midnightCheckpoints: config.midnightCheckpoints || null,
         office: config.office,
         clockInUrl: config.clockInUrl,
         clockOutUrl: config.clockOutUrl,
+        midnightCheckUrl: config.midnightCheckUrl || null,
         csrfToken: config.csrfToken,
         brandLogoUrl: config.brandLogoUrl || null,
         brandLogoFallbackUrl: config.brandLogoFallbackUrl || null,
@@ -207,6 +212,123 @@ function register(Alpine) {
             return this.hasOpenSession && !this.isBeforeMinClockOut;
         },
 
+        get isSelectedShiftNight() {
+            if (this.isDynamicShift && this.selectedShift) {
+                return Boolean(
+                    this.selectedShift.is_overnight ||
+                        String(this.selectedShift.name || '')
+                            .toLowerCase()
+                            .includes('malam')
+                );
+            }
+            return this.activeShiftIsNight;
+        },
+
+        get showMidnightSlots() {
+            if (this.midnightCheckpoints?.eligible) {
+                return true;
+            }
+            return this.hasMidnightDivision && !this.hasOpenSession && this.isSelectedShiftNight;
+        },
+
+        midnightSlot(slot) {
+            const slots = this.midnightCheckpoints?.slots;
+            if (!slots) {
+                return null;
+            }
+            return slots[slot] || slots[String(slot)] || null;
+        },
+
+        midnightTargetTime(slot) {
+            const slotInfo = this.midnightSlot(slot);
+            if (slotInfo?.target_time) {
+                return slotInfo.target_time;
+            }
+            if (this.midnightTargets) {
+                return this.midnightTargets[slot] || this.midnightTargets[String(slot)] || '';
+            }
+            return '';
+        },
+
+        isMidnightRecorded(slot) {
+            return Boolean(this.midnightSlot(slot)?.recorded_at);
+        },
+
+        isMidnightBeforeOpen(slot) {
+            const slotInfo = this.midnightSlot(slot);
+            return Boolean(
+                this.hasOpenSession &&
+                    slotInfo &&
+                    !slotInfo.recorded_at &&
+                    this.serverMs < Number(slotInfo.open_from_ms)
+            );
+        },
+
+        isMidnightExpired(slot) {
+            const slotInfo = this.midnightSlot(slot);
+            return Boolean(
+                this.hasOpenSession &&
+                    slotInfo &&
+                    !slotInfo.recorded_at &&
+                    this.serverMs > Number(slotInfo.close_at_ms)
+            );
+        },
+
+        canSelectMidnight(slot) {
+            const slotInfo = this.midnightSlot(slot);
+            return Boolean(
+                this.hasOpenSession &&
+                    this.midnightCheckpoints?.eligible &&
+                    slotInfo &&
+                    !slotInfo.recorded_at &&
+                    this.serverMs >= Number(slotInfo.open_from_ms) &&
+                    this.serverMs <= Number(slotInfo.close_at_ms)
+            );
+        },
+
+        midnightSlotBadge(slot) {
+            const actionKey = `midnight_${slot}`;
+            const slotInfo = this.midnightSlot(slot);
+            if (this.selectedAction === actionKey) {
+                return 'Dipilih';
+            }
+            if (slotInfo?.recorded_at) {
+                return `Sudah Diisi ${String(slotInfo.recorded_at).slice(0, 5)}`;
+            }
+            if (!this.hasOpenSession || !this.midnightCheckpoints?.eligible) {
+                return 'Belum Masuk';
+            }
+            if (this.isMidnightBeforeOpen(slot)) {
+                return `Dibuka ${slotInfo.open_from_label}`;
+            }
+            if (this.isMidnightExpired(slot)) {
+                return 'Ditutup';
+            }
+            return 'Tersedia';
+        },
+
+        midnightSlotDescription(slot) {
+            const slotInfo = this.midnightSlot(slot);
+            const target = this.midnightTargetTime(slot);
+            if (slotInfo?.recorded_at) {
+                const late = Number(slotInfo.late_minutes || 0);
+                if (late > 0) {
+                    return `Tercatat pukul ${slotInfo.recorded_at} WIB (Lewat ${late} menit dari target ${target} WIB, Bebas Denda Rp 0).`;
+                }
+                return `Tercatat tepat waktu pukul ${slotInfo.recorded_at} WIB (Target ${target} WIB, Bebas Denda).`;
+            }
+            if (!this.hasOpenSession || !this.midnightCheckpoints?.eligible) {
+                return `Lakukan Absen Masuk Shift Malam terlebih dahulu. Target pukul ${target} WIB (Bebas Denda).`;
+            }
+            if (this.isMidnightBeforeOpen(slot)) {
+                return `Checkpoint ${slot} (target ${target} WIB) dibuka mulai pukul ${slotInfo.open_from_label} WIB. Bebas denda jika lewat target.`;
+            }
+            if (this.isMidnightExpired(slot)) {
+                return `Batas waktu pengisian Checkpoint ${slot} untuk sesi Shift Malam ini telah berakhir.`;
+            }
+            return `Checkpoint ${slot} aktif (target ${target} WIB). Wajib selfie dan GPS kantor, bebas denda keterlambatan.`;
+        },
+
         get locationAllowed() {
             if (this.gpsStatus !== 'ready') {
                 return false;
@@ -221,6 +343,12 @@ function register(Alpine) {
             if (this.selectedAction === 'clock_out' && !this.canSelectClockOut) {
                 return false;
             }
+            if (this.selectedAction === 'midnight_1' && !this.canSelectMidnight(1)) {
+                return false;
+            }
+            if (this.selectedAction === 'midnight_2' && !this.canSelectMidnight(2)) {
+                return false;
+            }
             return true;
         },
 
@@ -229,6 +357,12 @@ function register(Alpine) {
                 return false;
             }
             if (this.selectedAction === 'clock_out' && !this.canSelectClockOut) {
+                return false;
+            }
+            if (this.selectedAction === 'midnight_1' && !this.canSelectMidnight(1)) {
+                return false;
+            }
+            if (this.selectedAction === 'midnight_2' && !this.canSelectMidnight(2)) {
                 return false;
             }
             return (
@@ -244,7 +378,33 @@ function register(Alpine) {
             if (this.selectedAction === 'clock_out') {
                 return 'Absen Pulang (Clock-Out)';
             }
+            if (this.selectedAction === 'midnight_1') {
+                return `Absen Tengah Malam 1 (${this.midnightTargetTime(1)} WIB)`;
+            }
+            if (this.selectedAction === 'midnight_2') {
+                return `Absen Tengah Malam 2 (${this.midnightTargetTime(2)} WIB)`;
+            }
             return this.clockInCount > 0 ? 'Absen Masuk Ulang (Clock-In)' : 'Absen Masuk (Clock-In)';
+        },
+
+        get openCameraButtonLabel() {
+            if (this.selectedAction === 'clock_in') {
+                return this.clockInCount > 0
+                    ? 'Buka Kamera Layar Penuh (Absen Masuk Ulang)'
+                    : 'Buka Kamera Layar Penuh (Absen Masuk)';
+            }
+            if (this.selectedAction === 'midnight_1') {
+                return `Buka Kamera Layar Penuh (Tengah Malam 1 - ${this.midnightTargetTime(1)} WIB)`;
+            }
+            if (this.selectedAction === 'midnight_2') {
+                return `Buka Kamera Layar Penuh (Tengah Malam 2 - ${this.midnightTargetTime(2)} WIB)`;
+            }
+            if (this.selectedAction === 'clock_out') {
+                return 'Buka Kamera Layar Penuh (Absen Pulang)';
+            }
+            return this.showMidnightSlots
+                ? 'Pilih Jenis Absen Shift Malam Terlebih Dahulu'
+                : 'Pilih Absen Masuk atau Absen Pulang Terlebih Dahulu';
         },
 
         get activeActionShiftLabel() {
@@ -276,6 +436,12 @@ function register(Alpine) {
                 return;
             }
             if (action === 'clock_out' && !this.canSelectClockOut) {
+                return;
+            }
+            if (action === 'midnight_1' && !this.canSelectMidnight(1)) {
+                return;
+            }
+            if (action === 'midnight_2' && !this.canSelectMidnight(2)) {
                 return;
             }
             this.selectedAction = action;
@@ -645,7 +811,14 @@ function register(Alpine) {
             const textMaxWidth = Math.max(150, logoBoxX - padding * 2);
             const fontSizeTitle = Math.max(13, Math.round(shortEdge * 0.029));
             const fontSizeBody = Math.max(11, Math.round(shortEdge * 0.024));
-            const actionLabel = this.selectedAction === 'clock_out' ? 'CLOCK-OUT' : 'CLOCK-IN';
+            const actionLabel =
+                this.selectedAction === 'clock_out'
+                    ? 'CLOCK-OUT'
+                    : this.selectedAction === 'midnight_1'
+                        ? 'TENGAH MALAM 1'
+                        : this.selectedAction === 'midnight_2'
+                            ? 'TENGAH MALAM 2'
+                            : 'CLOCK-IN';
 
             ctx.textAlign = 'left';
             ctx.textBaseline = 'top';
@@ -745,6 +918,7 @@ function register(Alpine) {
                 this.lastPhotoSizeKb = Math.round((captured.blob.size / 1024) * 10) / 10;
                 this.lastPhotoFormatLabel = captured.formatLabel;
 
+                const isMidnight = action === 'midnight_1' || action === 'midnight_2';
                 const formData = new FormData();
                 formData.append('latitude', String(this.latitude));
                 formData.append('longitude', String(this.longitude));
@@ -754,8 +928,16 @@ function register(Alpine) {
                 if (action === 'clock_in' && this.isDynamicShift && this.selectedShiftId) {
                     formData.append('shift_id', String(this.selectedShiftId));
                 }
+                if (isMidnight) {
+                    formData.append('slot', action === 'midnight_2' ? '2' : '1');
+                }
 
-                const endpoint = action === 'clock_in' ? this.clockInUrl : this.clockOutUrl;
+                const endpoint =
+                    action === 'clock_in'
+                        ? this.clockInUrl
+                        : isMidnight
+                            ? this.midnightCheckUrl
+                            : this.clockOutUrl;
 
                 const response = await fetch(endpoint, {
                     method: 'POST',
@@ -795,15 +977,24 @@ function register(Alpine) {
                     if (payload?.data?.shift_range) {
                         this.activeShiftRange = payload.data.shift_range;
                     }
+                    if (typeof payload?.data?.is_overnight === 'boolean') {
+                        this.activeShiftIsNight = payload.data.is_overnight;
+                    }
                     if (payload?.data?.min_clock_out_timestamp_ms) {
                         this.minClockOutTimestampMs = Number(payload.data.min_clock_out_timestamp_ms);
                         this.minClockOutLabel = payload.data.min_clock_out_label || null;
+                    }
+                    this.midnightCheckpoints = payload?.data?.midnight_checkpoints || null;
+                } else if (isMidnight) {
+                    if (payload?.data?.midnight_checkpoints) {
+                        this.midnightCheckpoints = payload.data.midnight_checkpoints;
                     }
                 } else {
                     this.hasOpenSession = false;
                     this.sessionState = 'completed';
                     this.minClockOutTimestampMs = null;
                     this.minClockOutLabel = null;
+                    this.midnightCheckpoints = null;
                 }
 
                 this.selectedAction = null;

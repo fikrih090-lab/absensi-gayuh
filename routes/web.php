@@ -67,7 +67,7 @@ Route::middleware(['auth', 'active'])->group(function (): void {
     })->name('pwa.shortcut.history');
 
     Route::get('/media/absensi/{attendance}/{type}', [MediaController::class, 'attendancePhoto'])
-        ->whereIn('type', ['in', 'out'])
+        ->whereIn('type', ['in', 'out', 'midnight_1', 'midnight_2'])
         ->name('media.attendance');
 
     Route::get('/media/lampiran/{leaveRequest}', [MediaController::class, 'leaveAttachment'])
@@ -89,6 +89,9 @@ Route::middleware(['auth', 'active'])->group(function (): void {
             Route::post('/absensi/clock-out', [EmployeeAttendanceController::class, 'clockOut'])
                 ->middleware('throttle:20,1')
                 ->name('attendance.clock-out');
+            Route::post('/absensi/tengah-malam', [EmployeeAttendanceController::class, 'midnightCheck'])
+                ->middleware('throttle:20,1')
+                ->name('attendance.midnight-check');
             Route::get('/riwayat', [EmployeeAttendanceController::class, 'history'])->name('attendance.history');
             Route::redirect('/izin-cuti', '/cuti');
         });
@@ -108,6 +111,9 @@ Route::middleware(['auth', 'active'])->group(function (): void {
                 Route::post('/absensi-saya/clock-out', [EmployeeAttendanceController::class, 'clockOut'])
                     ->middleware('throttle:20,1')
                     ->name('attendance.clock-out');
+                Route::post('/absensi-saya/tengah-malam', [EmployeeAttendanceController::class, 'midnightCheck'])
+                    ->middleware('throttle:20,1')
+                    ->name('attendance.midnight-check');
                 Route::get('/absensi-saya/riwayat', [EmployeeAttendanceController::class, 'history'])->name('attendance.history');
             });
 
