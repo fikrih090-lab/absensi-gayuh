@@ -154,6 +154,137 @@ class AttendancePhotoService
     }
 
     /**
+     * Prepare a Telegram sendPhoto-compatible image payload (JPEG/PNG) from local storage.
+     *
+     * @return array{bytes: string, filename: string, mime: string}|null
+     */
+    public function prepareTelegramPhoto(?string $relativePath, string $basenamePrefix = 'selfie'): ?array
+    {
+        $fullPath = $this->resolveStoredFullPath($relativePath);
+
+        if ($fullPath === null) {
+            return null;
+        }
+
+        $detected = $this->detectAllowedFormat($fullPath);
+
+        if ($detected === null) {
+            return null;
+        }
+
+        if ($detected['mime'] === 'image/jpeg') {
+            $bytes = @file_get_contents($fullPath);
+
+            return (is_string($bytes) && $bytes !== '')
+                ? ['bytes' => $bytes, 'filename' => "{$basenamePrefix}.jpg", 'mime' => 'image/jpeg']
+                : null;
+        }
+
+        if ($detected['mime'] === 'image/png') {
+            $bytes = @file_get_contents($fullPath);
+
+            return (is_string($bytes) && $bytes !== '')
+                ? ['bytes' => $bytes, 'filename' => "{$basenamePrefix}.png", 'mime' => 'image/png']
+                : null;
+        }
+
+        if ($detected['mime'] === 'image/webp') {
+            $jpegBytes = $this->tryConvertWebpToJpeg($fullPath);
+
+            return $jpegBytes !== null
+                ? ['bytes' => $jpegBytes, 'filename' => "{$basenamePrefix}.jpg", 'mime' => 'image/jpeg']
+                : null;
+        }
+
+        if (in_array($detected['extension'], ['heic', 'heif'], true)) {
+            $jpegBytes = $this->tryConvertHeicToJpegWithImagick($fullPath);
+
+            return $jpegBytes !== null
+                ? ['bytes' => $jpegBytes, 'filename' => "{$basenamePrefix}.jpg", 'mime' => 'image/jpeg']
+                : null;
+        }
+
+        return null;
+    }
+
+    private function resolveStoredFullPath(?string $relativePath): ?string
+    {
+        if ($relativePath === null || trim($relativePath) === '') {
+            return null;
+        }
+
+        foreach (['local', 'public'] as $disk) {
+            if (Storage::disk($disk)->exists($relativePath)) {
+                $fullPath = Storage::disk($disk)->path($relativePath);
+
+                if (is_file($fullPath) && is_readable($fullPath)) {
+                    return $fullPath;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function tryConvertWebpToJpeg(string $realPath): ?string
+    {
+        if (function_exists('imagecreatefromwebp') && function_exists('imagejpeg')) {
+            try {
+                $source = @imagecreatefromwebp($realPath);
+                if ($source !== false) {
+                    $width = imagesx($source);
+                    $height = imagesy($source);
+                    $canvas = imagecreatetruecolor($width, $height);
+
+                    if ($canvas !== false) {
+                        $white = imagecolorallocate($canvas, 255, 255, 255);
+                        imagefill($canvas, 0, 0, $white);
+                        imagecopy($canvas, $source, 0, 0, 0, 0, $width, $height);
+
+                        ob_start();
+                        $ok = imagejpeg($canvas, null, 85);
+                        $bytes = ob_get_clean();
+
+                        imagedestroy($source);
+                        imagedestroy($canvas);
+
+                        if ($ok && is_string($bytes) && $bytes !== '') {
+                            return $bytes;
+                        }
+                    } else {
+                        imagedestroy($source);
+                    }
+                }
+            } catch (Throwable $exception) {
+                Log::warning('Konversi WebP ke JPEG via GD untuk Telegram gagal.', [
+                    'error' => $exception->getMessage(),
+                ]);
+            }
+        }
+
+        if (extension_loaded('imagick') && class_exists(\Imagick::class)) {
+            try {
+                $imagick = new \Imagick($realPath);
+                $imagick->setImageFormat('jpeg');
+                $imagick->setImageCompressionQuality(85);
+                $bytes = $imagick->getImageBlob();
+                $imagick->clear();
+                $imagick->destroy();
+
+                if ($bytes !== '') {
+                    return $bytes;
+                }
+            } catch (Throwable $exception) {
+                Log::warning('Konversi WebP ke JPEG via Imagick untuk Telegram gagal.', [
+                    'error' => $exception->getMessage(),
+                ]);
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * @return array{mime: string, extension: string}|null
      */
     private function detectHeicMagicBytes(string $realPath): ?array

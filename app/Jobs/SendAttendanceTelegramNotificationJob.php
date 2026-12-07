@@ -24,6 +24,7 @@ class SendAttendanceTelegramNotificationJob implements ShouldQueue
     public function __construct(
         public readonly int $attendanceId,
         public readonly string $eventType,
+        public readonly ?int $attemptNumber = null,
     ) {}
 
     public function handle(TelegramNotificationService $telegramService): void
@@ -40,6 +41,6 @@ class SendAttendanceTelegramNotificationJob implements ShouldQueue
             return;
         }
 
-        $telegramService->sendAttendanceNotification($attendance, $this->eventType);
+        $telegramService->sendAttendanceNotification($attendance, $this->eventType, $this->attemptNumber);
     }
 }

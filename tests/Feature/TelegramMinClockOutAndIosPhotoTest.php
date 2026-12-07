@@ -315,17 +315,19 @@ class TelegramMinClockOutAndIosPhotoTest extends TestCase
 
         Http::assertSentCount(2);
         Http::assertSent(function (HttpClientRequest $request): bool {
-            return str_contains($request->url(), 'api.telegram.org/bot999999:TEST_BOT_TOKEN/sendMessage')
-                && $request['chat_id'] === '-1001234567890'
-                && $request['parse_mode'] === 'HTML'
-                && str_contains((string) $request['text'], 'ABSEN MASUK (CLOCK-IN)')
-                && str_contains((string) $request['text'], 'NOC &amp; Operasional')
-                && str_contains((string) $request['text'], '+10 menit');
+            return str_contains($request->url(), 'api.telegram.org/bot999999:TEST_BOT_TOKEN/sendPhoto')
+                && $request->isMultipart()
+                && $this->multipartField($request, 'chat_id') === '-1001234567890'
+                && $this->multipartField($request, 'parse_mode') === 'HTML'
+                && str_contains((string) $this->multipartField($request, 'caption'), 'ABSEN MASUK (CLOCK-IN)')
+                && str_contains((string) $this->multipartField($request, 'caption'), 'NOC &amp; Operasional')
+                && str_contains((string) $this->multipartField($request, 'caption'), '+10 menit');
         });
         Http::assertSent(function (HttpClientRequest $request): bool {
-            return str_contains($request->url(), 'api.telegram.org/bot999999:TEST_BOT_TOKEN/sendMessage')
-                && str_contains((string) $request['text'], 'ABSEN PULANG (CLOCK-OUT)')
-                && str_contains((string) $request['text'], '7j 40m');
+            return str_contains($request->url(), 'api.telegram.org/bot999999:TEST_BOT_TOKEN/sendPhoto')
+                && $request->isMultipart()
+                && str_contains((string) $this->multipartField($request, 'caption'), 'ABSEN PULANG (CLOCK-OUT)')
+                && str_contains((string) $this->multipartField($request, 'caption'), '7j 40m');
         });
 
         // Telegram API outage (HTTP 500) must NOT fail attendance creation!
@@ -436,5 +438,16 @@ class TelegramMinClockOutAndIosPhotoTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('photo');
 
         Carbon::setTestNow();
+    }
+
+    private function multipartField(HttpClientRequest $request, string $name): ?string
+    {
+        foreach ($request->data() as $part) {
+            if (is_array($part) && ($part['name'] ?? null) === $name) {
+                return isset($part['contents']) ? (string) $part['contents'] : null;
+            }
+        }
+
+        return null;
     }
 }

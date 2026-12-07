@@ -89,6 +89,68 @@ class PenaltyService
         );
     }
 
+    /**
+     * Revert superseded late penalties for an attendance record (restoring any leave deduction) and evaluate the latest clock-in.
+     */
+    public function replaceLatePenaltiesForAttendance(
+        Attendance $attendance,
+        bool $clearNoClockOut = false
+    ): ?AttendancePenalty {
+        $typesToReplace = [
+            PenaltyRuleType::LateTiered->value,
+            PenaltyRuleType::LatePerMinute->value,
+        ];
+
+        if ($clearNoClockOut) {
+            $typesToReplace[] = PenaltyRuleType::NoClockOut->value;
+        }
+
+        $hadReplacedPenalties = DB::transaction(function () use ($attendance, $typesToReplace): bool {
+            $existingPenalties = AttendancePenalty::query()
+                ->where('attendance_id', $attendance->id)
+                ->whereIn('penalty_type', $typesToReplace)
+                ->lockForUpdate()
+                ->get();
+
+            if ($existingPenalties->isEmpty()) {
+                return false;
+            }
+
+            foreach ($existingPenalties as $existing) {
+                if (! $existing->is_waived && $existing->is_leave_deducted && $existing->leave_deduction_days > 0) {
+                    $year = (int) $existing->penalty_date->year;
+                    $lockedBalance = LeaveBalance::query()
+                        ->where('user_id', $existing->user_id)
+                        ->where('year', $year)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($lockedBalance !== null) {
+                        $restoredUsed = max(0, (int) $lockedBalance->used_days - (int) $existing->leave_deduction_days);
+                        $lockedBalance->update([
+                            'used_days' => $restoredUsed,
+                            'remaining_days' => max(0, (int) $lockedBalance->total_quota - $restoredUsed),
+                        ]);
+                    }
+                }
+
+                $existing->delete();
+            }
+
+            return true;
+        });
+
+        if ($hadReplacedPenalties) {
+            $this->badgeService->forget();
+        }
+
+        if ($attendance->late_minutes <= 0) {
+            return null;
+        }
+
+        return $this->recordLatePenalty($attendance);
+    }
+
     public function recordMissingClockOutPenalty(Attendance $attendance, ?PenaltyRule $activeRule = null): ?AttendancePenalty
     {
         $rule = $activeRule ?? PenaltyRule::query()

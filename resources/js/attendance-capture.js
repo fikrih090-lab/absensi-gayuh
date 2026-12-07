@@ -32,6 +32,10 @@ function canvasToBlob(canvas, mimeType, quality) {
 function register(Alpine) {
     Alpine.data('attendanceCapture', (config) => ({
         mode: config.mode,
+        initialMode: config.mode,
+        hasOpenSession: Boolean(config.hasOpenSession),
+        clockInCount: Number(config.clockInCount) || 0,
+        isReclockInMode: false,
         employeeName: config.employeeName,
         employeeCode: config.employeeCode,
         isFlexibleLocation: Boolean(config.isFlexibleLocation),
@@ -121,6 +125,35 @@ function register(Alpine) {
                 return;
             }
             this.selectedShiftId = Number(option.id);
+        },
+
+        enterReclockInMode() {
+            if (this.submitting) {
+                return;
+            }
+            this.isReclockInMode = true;
+            this.mode = 'clock_in';
+            this.submitError = null;
+            this.submitSuccess = null;
+
+            if (this.cameraStatus !== 'ready') {
+                this.startCamera();
+            }
+            if (this.gpsStatus !== 'ready') {
+                this.refreshLocation();
+            }
+        },
+
+        cancelReclockInMode() {
+            if (this.submitting) {
+                return;
+            }
+            this.isReclockInMode = false;
+            this.mode = this.hasOpenSession ? 'clock_out' : 'completed';
+            this.submitError = null;
+            if (this.mode === 'completed') {
+                this.stopCamera();
+            }
         },
 
         get isBeforeMinClockOut() {
@@ -456,12 +489,22 @@ function register(Alpine) {
                 this.lastResponseData = payload.data || null;
 
                 if (this.mode === 'clock_in') {
+                    this.hasOpenSession = true;
+                    this.isReclockInMode = false;
                     this.mode = 'clock_out';
+                    if (payload?.data?.clock_in_count) {
+                        this.clockInCount = Number(payload.data.clock_in_count);
+                    }
+                    if (payload?.data?.shift_id) {
+                        this.selectedShiftId = Number(payload.data.shift_id);
+                    }
                     if (payload?.data?.min_clock_out_timestamp_ms) {
                         this.minClockOutTimestampMs = Number(payload.data.min_clock_out_timestamp_ms);
                         this.minClockOutLabel = payload.data.min_clock_out_label || null;
                     }
                 } else {
+                    this.hasOpenSession = false;
+                    this.isReclockInMode = false;
                     this.mode = 'completed';
                     this.stopCamera();
                 }

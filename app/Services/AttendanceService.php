@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\AttendanceStatus;
 use App\Models\Attendance;
+use App\Models\AttendanceClockInLog;
 use App\Models\OfficeLocation;
 use App\Models\Shift;
 use App\Models\User;
@@ -76,9 +77,11 @@ class AttendanceService
                 $moment->getTimezone()->getName()
             )['end'];
 
-            $hasYesterdayAttendance = $user->attendances()->forDate($yesterdayDate)->exists();
+            $yesterdayAttendance = $user->attendances()->forDate($yesterdayDate)->first();
+            $canAttachToYesterday = $yesterdayAttendance === null
+                || ($yesterdayAttendance->clock_in_at !== null && $yesterdayAttendance->clock_out_at === null && ! $yesterdayAttendance->is_missing_clock_out);
 
-            if (! $hasYesterdayAttendance && $moment->lessThanOrEqualTo($overnightEndAt)) {
+            if ($canAttachToYesterday && $moment->lessThanOrEqualTo($overnightEndAt)) {
                 if ($requestedShiftId !== null && $requestedShiftId !== $yesterdaySchedule->shift->id) {
                     throw ValidationException::withMessages([
                         'shift_id' => 'Divisi Anda menggunakan jadwal shift harian yang telah ditetapkan HRD.',
@@ -237,9 +240,11 @@ class AttendanceService
 
             if ($requestedShift->isOvernightShift()) {
                 $yesterdayEnd = $requestedShift->windowBoundsForWorkDate($yesterdayDate, $timezone)['end'];
-                $hasYesterdayAttendance = $user->attendances()->forDate($yesterdayDate)->exists();
+                $yesterdayAttendance = $user->attendances()->forDate($yesterdayDate)->first();
+                $canAttachToYesterday = $yesterdayAttendance === null
+                    || ($yesterdayAttendance->clock_in_at !== null && $yesterdayAttendance->clock_out_at === null && ! $yesterdayAttendance->is_missing_clock_out);
 
-                if (! $hasYesterdayAttendance && $moment->lessThanOrEqualTo($yesterdayEnd)) {
+                if ($canAttachToYesterday && $moment->lessThanOrEqualTo($yesterdayEnd)) {
                     $workDate = $yesterdayDate;
                 }
             }
@@ -437,21 +442,24 @@ class AttendanceService
                 // Serialize concurrent clock-in requests from the same employee.
                 User::query()->whereKey($user->id)->lockForUpdate()->first();
 
-                if ($this->findActiveOpenSession($user, $now) !== null) {
+                $openSession = $this->findActiveOpenSession($user, $now);
+
+                if ($openSession !== null && $openSession->work_date->toDateString() !== $workDate) {
                     throw ValidationException::withMessages([
-                        'attendance' => 'Anda masih memiliki sesi absensi masuk yang belum pulang. Lakukan absen pulang terlebih dahulu.',
+                        'attendance' => 'Anda masih memiliki sesi absensi masuk sebelumnya yang belum pulang. Lakukan absen pulang terlebih dahulu.',
                     ]);
                 }
 
-                $existingAttendance = $user->attendances()->forDate($workDate)->first();
+                $existingAttendance = $user->attendances()
+                    ->forDate($workDate)
+                    ->lockForUpdate()
+                    ->first();
 
-                if ($existingAttendance !== null && $existingAttendance->clock_in_at !== null) {
-                    throw ValidationException::withMessages([
-                        'attendance' => 'Anda sudah melakukan absensi masuk untuk tanggal kerja hari ini.',
-                    ]);
-                }
-
-                if ($existingAttendance !== null && $existingAttendance->status === AttendanceStatus::Absent) {
+                if (
+                    $existingAttendance !== null
+                    && $existingAttendance->clock_in_at === null
+                    && $existingAttendance->status === AttendanceStatus::Absent
+                ) {
                     throw ValidationException::withMessages([
                         'attendance' => 'Status kehadiran Anda pada tanggal ini tercatat izin atau cuti yang disetujui.',
                     ]);
@@ -459,12 +467,51 @@ class AttendanceService
 
                 $flagResult = $this->detectAndFlagSharedDevice($user, $normalizedIp, $normalizedDevice, $now);
 
+                if ($existingAttendance !== null) {
+                    $this->archivePriorClockInAttempts($existingAttendance, $now);
+
+                    $wasMissingClockOut = (bool) $existingAttendance->is_missing_clock_out;
+                    $nextAttempt = max(
+                        max(1, (int) ($existingAttendance->clock_in_count ?? 1)),
+                        (int) $existingAttendance->clockInLogs()->max('attempt_number')
+                    ) + 1;
+
+                    $existingAttendance->update([
+                        'office_id' => $office->id,
+                        'shift_id' => $shift->id,
+                        'clock_in_at' => $now,
+                        'clock_in_count' => $nextAttempt,
+                        'clock_out_at' => null,
+                        'lat_out' => null,
+                        'lng_out' => null,
+                        'photo_out_path' => null,
+                        'is_missing_clock_out' => false,
+                        'lat_in' => $latitude,
+                        'lng_in' => $longitude,
+                        'accuracy_in' => $accuracy,
+                        'distance_in_meters' => $geofence['distance_meters'],
+                        'photo_in_path' => $storedPhotoPath,
+                        'late_minutes' => $lateMinutes,
+                        'status' => $status,
+                        'device_info' => $normalizedDevice,
+                        'ip_address' => $normalizedIp,
+                        'is_flagged' => $flagResult['is_flagged'],
+                        'flag_reason' => $flagResult['flag_reason'],
+                    ]);
+
+                    $this->recordClockInLog($existingAttendance, $nextAttempt);
+                    $this->penaltyService->replaceLatePenaltiesForAttendance($existingAttendance, $wasMissingClockOut);
+
+                    return $existingAttendance->fresh(['office', 'shift']);
+                }
+
                 $created = Attendance::query()->create([
                     'user_id' => $user->id,
                     'office_id' => $office->id,
                     'shift_id' => $shift->id,
                     'work_date' => $workDate,
                     'clock_in_at' => $now,
+                    'clock_in_count' => 1,
                     'lat_in' => $latitude,
                     'lng_in' => $longitude,
                     'accuracy_in' => $accuracy,
@@ -478,6 +525,8 @@ class AttendanceService
                     'flag_reason' => $flagResult['flag_reason'],
                 ]);
 
+                $this->recordClockInLog($created, 1);
+
                 if ($created->late_minutes > 0) {
                     $this->penaltyService->recordLatePenalty($created);
                 }
@@ -485,11 +534,15 @@ class AttendanceService
                 return $created->load(['office', 'shift']);
             });
 
-            if ($attendance->is_flagged) {
+            if ($attendance->is_flagged || (int) $attendance->clock_in_count > 1) {
                 Cache::forget('admin.nav.badges');
             }
 
-            $this->telegramNotificationService->dispatchAttendanceNotification($attendance, 'clock_in');
+            $this->telegramNotificationService->dispatchAttendanceNotification(
+                $attendance,
+                'clock_in',
+                max(1, (int) ($attendance->clock_in_count ?? 1))
+            );
 
             return $attendance;
         } catch (UniqueConstraintViolationException) {
@@ -640,6 +693,67 @@ class AttendanceService
             'is_flagged' => true,
             'flag_reason' => self::ANTI_FRAUD_REASON,
         ];
+    }
+
+    private function archivePriorClockInAttempts(Attendance $attendance, CarbonImmutable $supersededAt): void
+    {
+        if (! $attendance->clockInLogs()->exists() && $attendance->clock_in_at !== null) {
+            AttendanceClockInLog::query()->create([
+                'attendance_id' => $attendance->id,
+                'user_id' => $attendance->user_id,
+                'office_id' => $attendance->office_id,
+                'shift_id' => $attendance->shift_id,
+                'work_date' => $attendance->work_date->toDateString(),
+                'attempt_number' => max(1, (int) ($attendance->clock_in_count ?? 1)),
+                'clock_in_at' => $attendance->clock_in_at,
+                'lat_in' => $attendance->lat_in,
+                'lng_in' => $attendance->lng_in,
+                'accuracy_in' => $attendance->accuracy_in,
+                'distance_in_meters' => $attendance->distance_in_meters,
+                'photo_in_path' => $attendance->photo_in_path,
+                'late_minutes' => $attendance->late_minutes,
+                'status' => $attendance->status,
+                'device_info' => $attendance->device_info,
+                'ip_address' => $attendance->ip_address,
+                'is_flagged' => (bool) $attendance->is_flagged,
+                'flag_reason' => $attendance->flag_reason,
+                'is_latest' => false,
+                'superseded_at' => $supersededAt,
+            ]);
+        }
+
+        $attendance->clockInLogs()
+            ->where('is_latest', true)
+            ->update([
+                'is_latest' => false,
+                'superseded_at' => $supersededAt,
+            ]);
+    }
+
+    private function recordClockInLog(Attendance $attendance, int $attemptNumber): void
+    {
+        AttendanceClockInLog::query()->create([
+            'attendance_id' => $attendance->id,
+            'user_id' => $attendance->user_id,
+            'office_id' => $attendance->office_id,
+            'shift_id' => $attendance->shift_id,
+            'work_date' => $attendance->work_date->toDateString(),
+            'attempt_number' => $attemptNumber,
+            'clock_in_at' => $attendance->clock_in_at,
+            'lat_in' => $attendance->lat_in,
+            'lng_in' => $attendance->lng_in,
+            'accuracy_in' => $attendance->accuracy_in,
+            'distance_in_meters' => $attendance->distance_in_meters,
+            'photo_in_path' => $attendance->photo_in_path,
+            'late_minutes' => $attendance->late_minutes,
+            'status' => $attendance->status,
+            'device_info' => $attendance->device_info,
+            'ip_address' => $attendance->ip_address,
+            'is_flagged' => (bool) $attendance->is_flagged,
+            'flag_reason' => $attendance->flag_reason,
+            'is_latest' => true,
+            'superseded_at' => null,
+        ]);
     }
 
     /**

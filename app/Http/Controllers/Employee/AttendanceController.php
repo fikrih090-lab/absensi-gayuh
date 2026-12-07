@@ -80,6 +80,8 @@ class AttendanceController extends Controller
             'shiftOptions' => $shiftOptions,
             'workDate' => $workDate,
             'activeAttendance' => $activeAttendance,
+            'hasOpenSession' => $openSession !== null,
+            'clockInCount' => (int) ($activeAttendance?->clock_in_count ?? 0),
             'minClockOutTimestampMs' => $minClockOutAt !== null ? $minClockOutAt->timestamp * 1000 : null,
             'minClockOutLabel' => $minClockOutLabel,
             'mode' => $mode,
@@ -107,13 +109,19 @@ class AttendanceController extends Controller
 
         $now = CarbonImmutable::now(config('app.timezone', 'Asia/Jakarta'));
         $minClockOutAt = $this->attendanceService->resolveMinimumClockOutAt($attendance);
+        $clockInCount = max(1, (int) ($attendance->clock_in_count ?? 1));
+        $isReclockIn = $clockInCount > 1;
 
         return response()->json([
-            'message' => 'Absensi masuk berhasil dicatat.',
+            'message' => $isReclockIn
+                ? "Absensi masuk ulang (#{$clockInCount}) berhasil dicatat. Data terbaru menjadi absen resmi hari ini."
+                : 'Absensi masuk berhasil dicatat.',
             'data' => [
                 'id' => $attendance->id,
                 'work_date' => $attendance->work_date->toDateString(),
                 'clock_in_at' => $attendance->clock_in_at?->format('H:i:s'),
+                'clock_in_count' => $clockInCount,
+                'is_reclock_in' => $isReclockIn,
                 'status' => $attendance->status->value,
                 'status_label' => $attendance->status->label(),
                 'late_minutes' => $attendance->late_minutes,

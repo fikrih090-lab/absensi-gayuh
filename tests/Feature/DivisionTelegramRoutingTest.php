@@ -289,10 +289,28 @@ class DivisionTelegramRoutingTest extends TestCase
         ])->assertOk();
 
         Http::assertSentCount(4);
-        Http::assertSent(fn (HttpClientRequest $req): bool => $req['chat_id'] === '-1001111111111' && ($req['message_thread_id'] ?? null) === 42 && str_contains((string) $req['text'], 'Rizky NOC') && str_contains((string) $req['text'], 'ABSEN MASUK'));
-        Http::assertSent(fn (HttpClientRequest $req): bool => $req['chat_id'] === '-1001111111111' && ($req['message_thread_id'] ?? null) === 42 && str_contains((string) $req['text'], 'Sari Helpdesk'));
-        Http::assertSent(fn (HttpClientRequest $req): bool => $req['chat_id'] === '-1002222222222' && ! isset($req['message_thread_id']) && str_contains((string) $req['text'], 'Andi Engineer'));
-        Http::assertSent(fn (HttpClientRequest $req): bool => $req['chat_id'] === '-1001111111111' && ($req['message_thread_id'] ?? null) === 42 && str_contains((string) $req['text'], 'Rizky NOC') && str_contains((string) $req['text'], 'ABSEN PULANG'));
+        Http::assertSent(fn (HttpClientRequest $req): bool => str_contains($req->url(), '/sendPhoto')
+            && $req->isMultipart()
+            && $this->multipartField($req, 'chat_id') === '-1001111111111'
+            && $this->multipartField($req, 'message_thread_id') === '42'
+            && str_contains((string) $this->multipartField($req, 'caption'), 'Rizky NOC')
+            && str_contains((string) $this->multipartField($req, 'caption'), 'ABSEN MASUK'));
+        Http::assertSent(fn (HttpClientRequest $req): bool => str_contains($req->url(), '/sendPhoto')
+            && $req->isMultipart()
+            && $this->multipartField($req, 'chat_id') === '-1001111111111'
+            && $this->multipartField($req, 'message_thread_id') === '42'
+            && str_contains((string) $this->multipartField($req, 'caption'), 'Sari Helpdesk'));
+        Http::assertSent(fn (HttpClientRequest $req): bool => str_contains($req->url(), '/sendPhoto')
+            && $req->isMultipart()
+            && $this->multipartField($req, 'chat_id') === '-1002222222222'
+            && $this->multipartField($req, 'message_thread_id') === null
+            && str_contains((string) $this->multipartField($req, 'caption'), 'Andi Engineer'));
+        Http::assertSent(fn (HttpClientRequest $req): bool => str_contains($req->url(), '/sendPhoto')
+            && $req->isMultipart()
+            && $this->multipartField($req, 'chat_id') === '-1001111111111'
+            && $this->multipartField($req, 'message_thread_id') === '42'
+            && str_contains((string) $this->multipartField($req, 'caption'), 'Rizky NOC')
+            && str_contains((string) $this->multipartField($req, 'caption'), 'ABSEN PULANG'));
 
         Carbon::setTestNow();
     }
@@ -356,8 +374,12 @@ class DivisionTelegramRoutingTest extends TestCase
         ])->assertCreated();
 
         Http::assertSentCount(2);
-        Http::assertSent(fn (HttpClientRequest $req): bool => $req['chat_id'] === '-1009999999999' && str_contains((string) $req['text'], 'Dewi Finance'));
-        Http::assertSent(fn (HttpClientRequest $req): bool => $req['chat_id'] === '-1009999999999' && str_contains((string) $req['text'], 'Hendra Sales'));
+        Http::assertSent(fn (HttpClientRequest $req): bool => str_contains($req->url(), '/sendPhoto')
+            && $this->multipartField($req, 'chat_id') === '-1009999999999'
+            && str_contains((string) $this->multipartField($req, 'caption'), 'Dewi Finance'));
+        Http::assertSent(fn (HttpClientRequest $req): bool => str_contains($req->url(), '/sendPhoto')
+            && $this->multipartField($req, 'chat_id') === '-1009999999999'
+            && str_contains((string) $this->multipartField($req, 'caption'), 'Hendra Sales'));
 
         // When bot is disabled (TELEGRAM_ENABLED=false) -> attendance succeeds with zero HTTP calls
         config()->set('services.telegram.enabled', false);
@@ -386,5 +408,16 @@ class DivisionTelegramRoutingTest extends TestCase
         Http::assertNothingSent();
 
         Carbon::setTestNow();
+    }
+
+    private function multipartField(HttpClientRequest $request, string $name): ?string
+    {
+        foreach ($request->data() as $part) {
+            if (is_array($part) && ($part['name'] ?? null) === $name) {
+                return isset($part['contents']) ? (string) $part['contents'] : null;
+            }
+        }
+
+        return null;
     }
 }

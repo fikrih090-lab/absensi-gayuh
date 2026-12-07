@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'shift_id',
     'work_date',
     'clock_in_at',
+    'clock_in_count',
     'clock_out_at',
     'is_missing_clock_out',
     'lat_in',
@@ -49,6 +50,7 @@ class Attendance extends Model
         return [
             'work_date' => DateOnlyCast::class,
             'clock_in_at' => 'datetime',
+            'clock_in_count' => 'integer',
             'clock_out_at' => 'datetime',
             'is_missing_clock_out' => 'boolean',
             'lat_in' => 'decimal:8',
@@ -93,6 +95,14 @@ class Attendance extends Model
     public function penalties(): HasMany
     {
         return $this->hasMany(AttendancePenalty::class);
+    }
+
+    /**
+     * @return HasMany<AttendanceClockInLog, $this>
+     */
+    public function clockInLogs(): HasMany
+    {
+        return $this->hasMany(AttendanceClockInLog::class);
     }
 
     public function photoInUrl(): ?string
