@@ -154,8 +154,8 @@ class PenaltyAllDivisionsLogoStampAndCameraFlowTest extends TestCase
         $decoded = imagecreatefromstring($storedBytes);
         $this->assertNotFalse($decoded);
 
-        // Top-right badge area should now contain bright white pixels from the logo pill (not dark solid blue 37,44,66)
-        $rgb = imagecolorat($decoded, 320 - 16, 14);
+        // Bottom-right logo badge area should contain bright white pixels from the logo card (not dark solid blue 37,44,66)
+        $rgb = imagecolorat($decoded, 320 - 16, 240 - 14);
         $r = ($rgb >> 16) & 0xFF;
         $g = ($rgb >> 8) & 0xFF;
         $b = $rgb & 0xFF;
@@ -201,16 +201,20 @@ class PenaltyAllDivisionsLogoStampAndCameraFlowTest extends TestCase
             ->assertSee('images/logo-gayuh.png', false)
             ->assertSee('Stamp GayuhNet')
             ->assertSee('w-screen h-dvh', false)
+            ->assertSee('object-contain', false)
             ->assertSee('openCameraForSelectedAction()', false)
             ->assertSee('switchCamera()', false)
             ->assertSee('closeCamera()', false)
+            ->assertSee('applyZoom($event.target.value)', false)
             ->assertSee('Ganti kamera depan atau belakang');
 
-        // Confirm attendance-capture.js does NOT auto-start camera on page load
+        // Confirm attendance-capture.js uses natural camera framing, optional zoom, and logo-only right stamp (no map)
         $jsSource = file_get_contents(resource_path('js/attendance-capture.js'));
         $this->assertIsString($jsSource);
         $this->assertStringContainsString('openCameraForSelectedAction()', $jsSource);
-        $this->assertStringContainsString('drawMiniMapStamp', $jsSource);
+        $this->assertStringContainsString('drawBrandLogoStamp', $jsSource);
+        $this->assertStringNotContainsString('drawMiniMapStamp', $jsSource);
+        $this->assertStringContainsString('syncCameraZoomCapabilities', $jsSource);
         $this->assertStringContainsString('client_stamped', $jsSource);
     }
 

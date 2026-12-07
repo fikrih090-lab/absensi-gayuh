@@ -531,7 +531,7 @@ class AttendancePhotoService
         $boxW = $targetW + ($padX * 2);
         $boxH = $targetH + ($padY * 2);
         $boxX = max($margin, $width - $margin - $boxW);
-        $boxY = max($margin, $margin);
+        $boxY = max($margin, $height - $margin - $boxH);
 
         imagealphablending($canvas, true);
         $badgeBg = imagecolorallocatealpha($canvas, 255, 255, 255, 8);

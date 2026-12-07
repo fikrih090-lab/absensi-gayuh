@@ -2,7 +2,8 @@ import { formatWibDateTime, formatWibLongDate, formatWibTime } from './wib-clock
 
 const EARTH_RADIUS_METERS = 6371000;
 const MAX_GPS_ACCURACY_METERS = 100;
-const TARGET_MAX_WEBP_BYTES = 140 * 1024;
+const TARGET_MAX_WEBP_BYTES = 160 * 1024;
+const MAX_CAPTURE_LONGEST_EDGE = 1080;
 
 function toRad(degrees) {
     return (degrees * Math.PI) / 180;
@@ -88,6 +89,12 @@ function register(Alpine) {
         cameraStatus: 'idle',
         cameraError: null,
 
+        zoomSupported: false,
+        zoomMin: 1,
+        zoomMax: 1,
+        zoomStep: 0.1,
+        zoomValue: 1,
+
         gpsStatus: 'idle',
         gpsError: null,
         latitude: null,
@@ -164,6 +171,10 @@ function register(Alpine) {
 
         get formattedServerDate() {
             return formatWibLongDate(this.serverMs);
+        },
+
+        get formattedZoomLabel() {
+            return `${Number(this.zoomValue || 1).toFixed(1)}x`;
         },
 
         get withinRadius() {
@@ -325,9 +336,90 @@ function register(Alpine) {
             this.switchingCamera = false;
         },
 
+        resetZoomState() {
+            this.zoomSupported = false;
+            this.zoomMin = 1;
+            this.zoomMax = 1;
+            this.zoomStep = 0.1;
+            this.zoomValue = 1;
+        },
+
+        async syncCameraZoomCapabilities() {
+            this.resetZoomState();
+
+            if (!this.stream) {
+                return;
+            }
+
+            const track = this.stream.getVideoTracks()[0];
+            if (!track || typeof track.getCapabilities !== 'function') {
+                return;
+            }
+
+            try {
+                const capabilities = track.getCapabilities();
+                const zoomCap = capabilities?.zoom;
+
+                if (!zoomCap || typeof zoomCap.min !== 'number' || typeof zoomCap.max !== 'number' || zoomCap.max <= zoomCap.min) {
+                    return;
+                }
+
+                this.zoomSupported = true;
+                this.zoomMin = zoomCap.min;
+                this.zoomMax = zoomCap.max;
+                this.zoomStep = typeof zoomCap.step === 'number' && zoomCap.step > 0 ? zoomCap.step : 0.1;
+
+                // Start at native 1.0x (or minimum zoom) to prevent unintended zoomed-in framing on multi-lens phones.
+                const naturalZoom = zoomCap.min <= 1 && zoomCap.max >= 1 ? 1 : zoomCap.min;
+                this.zoomValue = naturalZoom;
+
+                const settings = typeof track.getSettings === 'function' ? track.getSettings() : null;
+                if (typeof settings?.zoom === 'number' && Math.abs(settings.zoom - naturalZoom) > 0.05) {
+                    await this.applyZoom(naturalZoom);
+                }
+            } catch {
+                this.resetZoomState();
+            }
+        },
+
+        async applyZoom(targetZoom) {
+            if (!this.zoomSupported || !this.stream) {
+                return;
+            }
+
+            const track = this.stream.getVideoTracks()[0];
+            if (!track || typeof track.applyConstraints !== 'function') {
+                return;
+            }
+
+            const clamped = Math.min(this.zoomMax, Math.max(this.zoomMin, Number(targetZoom) || this.zoomMin));
+            this.zoomValue = Math.round(clamped * 100) / 100;
+
+            try {
+                await track.applyConstraints({
+                    advanced: [{ zoom: this.zoomValue }],
+                });
+            } catch {
+                try {
+                    await track.applyConstraints({ zoom: this.zoomValue });
+                } catch {
+                    // Ignore silently on devices whose driver rejects dynamic zoom changes.
+                }
+            }
+        },
+
+        async stepZoom(direction) {
+            if (!this.zoomSupported) {
+                return;
+            }
+            const delta = Math.max(this.zoomStep, (this.zoomMax - this.zoomMin) / 8);
+            await this.applyZoom(this.zoomValue + direction * delta);
+        },
+
         async startCamera() {
             this.cameraStatus = 'loading';
             this.cameraError = null;
+            this.resetZoomState();
 
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                 this.cameraStatus = 'error';
@@ -338,23 +430,23 @@ function register(Alpine) {
             this.stopCamera();
 
             try {
+                // Avoid forcing rigid portrait/landscape dimensions so each phone uses its native uncropped camera sensor ratio.
                 try {
                     this.stream = await navigator.mediaDevices.getUserMedia({
                         video: {
                             facingMode: { ideal: this.facingMode },
-                            width: { ideal: 1080 },
-                            height: { ideal: 1440 },
                         },
                         audio: false,
                     });
                 } catch {
                     this.stream = await navigator.mediaDevices.getUserMedia({
-                        video: { facingMode: this.facingMode },
+                        video: true,
                         audio: false,
                     });
                 }
 
                 await this.detectCameraDevices();
+                await this.syncCameraZoomCapabilities();
                 await this.$nextTick();
 
                 if (!this.cameraOpen) {
@@ -392,6 +484,7 @@ function register(Alpine) {
             if (this.$refs?.videoEl) {
                 this.$refs.videoEl.srcObject = null;
             }
+            this.resetZoomState();
         },
 
         refreshLocation() {
@@ -449,85 +542,40 @@ function register(Alpine) {
             );
         },
 
-        drawMiniMapStamp(ctx, x, y, size, distanceLabel, logoImg) {
+        drawBrandLogoStamp(ctx, x, y, boxWidth, boxHeight, logoImg) {
             ctx.save();
 
-            drawRoundedRectPath(ctx, x, y, size, size, 10);
-            ctx.fillStyle = 'rgba(22, 29, 46, 0.92)';
-            ctx.fill();
-            ctx.strokeStyle = 'rgba(245, 177, 149, 0.7)';
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
-
-            // Subtle map grid lines inside the mini location stamp box.
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-            ctx.lineWidth = 1;
-            const step = size / 4;
-            for (let i = 1; i < 4; i++) {
-                ctx.beginPath();
-                ctx.moveTo(x + step * i, y + 4);
-                ctx.lineTo(x + step * i, y + size - 4);
-                ctx.stroke();
-
-                ctx.beginPath();
-                ctx.moveTo(x + 4, y + step * i);
-                ctx.lineTo(x + size - 4, y + step * i);
-                ctx.stroke();
-            }
-
-            // Geofence radar circle and pin indicator.
-            const centerX = x + size / 2;
-            const centerY = y + size * 0.42;
-            ctx.beginPath();
-            ctx.arc(centerX, centerY, size * 0.23, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(245, 177, 149, 0.2)';
-            ctx.fill();
-            ctx.strokeStyle = '#F5B195';
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
-
-            ctx.beginPath();
-            ctx.arc(centerX, centerY, Math.max(3, size * 0.065), 0, Math.PI * 2);
-            ctx.fillStyle = '#F5B195';
-            ctx.fill();
-
-            // Compact white brand pill inside bottom of the map stamp.
-            const pillH = Math.max(18, Math.round(size * 0.25));
-            const pillW = size - 10;
-            const pillX = x + 5;
-            const pillY = y + size - pillH - 5;
-
-            drawRoundedRectPath(ctx, pillX, pillY, pillW, pillH, 5);
+            drawRoundedRectPath(ctx, x, y, boxWidth, boxHeight, 10);
             ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
             ctx.fill();
+            ctx.strokeStyle = 'rgba(245, 177, 149, 0.75)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            const padX = Math.max(8, Math.round(boxWidth * 0.1));
+            const padY = Math.max(6, Math.round(boxHeight * 0.12));
 
             if (logoImg && logoImg.naturalWidth > 0 && logoImg.naturalHeight > 0) {
-                const maxLogoW = pillW - 10;
-                const maxLogoH = pillH - 4;
+                const maxLogoW = Math.max(16, boxWidth - padX * 2);
+                const maxLogoH = Math.max(16, boxHeight - padY * 2);
                 const ratio = Math.min(maxLogoW / logoImg.naturalWidth, maxLogoH / logoImg.naturalHeight);
                 const drawW = Math.round(logoImg.naturalWidth * ratio);
                 const drawH = Math.round(logoImg.naturalHeight * ratio);
+
                 ctx.drawImage(
                     logoImg,
-                    pillX + Math.round((pillW - drawW) / 2),
-                    pillY + Math.round((pillH - drawH) / 2),
+                    x + Math.round((boxWidth - drawW) / 2),
+                    y + Math.round((boxHeight - drawH) / 2),
                     drawW,
                     drawH
                 );
             } else {
-                ctx.font = `700 ${Math.max(8, Math.round(size * 0.11))}px "Plus Jakarta Sans", system-ui, sans-serif`;
+                ctx.font = `700 ${Math.max(11, Math.round(boxHeight * 0.24))}px "Plus Jakarta Sans", system-ui, sans-serif`;
                 ctx.fillStyle = '#2D3652';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
-                ctx.fillText('GayuhNet', pillX + pillW / 2, pillY + pillH / 2);
+                ctx.fillText('GayuhNet', x + boxWidth / 2, y + boxHeight / 2);
             }
-
-            // Distance tag above the brand pill.
-            ctx.font = `700 ${Math.max(8, Math.round(size * 0.1))}px "Plus Jakarta Sans", system-ui, sans-serif`;
-            ctx.fillStyle = '#FFFFFF';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'bottom';
-            ctx.fillText(distanceLabel, x + size / 2, pillY - 3);
 
             ctx.restore();
         },
@@ -544,9 +592,10 @@ function register(Alpine) {
                 await this.preloadBrandLogo();
             }
 
+            // Capture at exact native video stream aspect ratio without cropping.
             const rawW = video.videoWidth || 640;
             const rawH = video.videoHeight || 480;
-            const scale = Math.min(1, 720 / Math.max(rawW, rawH));
+            const scale = Math.min(1, MAX_CAPTURE_LONGEST_EDGE / Math.max(rawW, rawH));
 
             const width = Math.max(320, Math.round(rawW * scale));
             const height = Math.max(240, Math.round(rawH * scale));
@@ -568,35 +617,11 @@ function register(Alpine) {
             ctx.drawImage(video, 0, 0, width, height);
             ctx.restore();
 
-            const padding = Math.round(width * 0.032);
-            const lineHeight = Math.max(17, Math.round(width * 0.033));
-            const panelHeight = Math.round(lineHeight * 4.9 + padding * 1.4);
+            const shortEdge = Math.min(width, height);
+            const padding = Math.max(12, Math.round(shortEdge * 0.032));
+            const lineHeight = Math.max(17, Math.round(shortEdge * 0.036));
+            const panelHeight = Math.round(lineHeight * 4.8 + padding * 1.4);
             const panelY = height - panelHeight;
-
-            // Top-left crisp white brand pill with GayuhNet logo.
-            if (this.brandLogoImage && this.brandLogoImage.naturalWidth > 0) {
-                const maxLogoW = Math.max(66, Math.min(118, Math.round(width * 0.2)));
-                const maxLogoH = Math.max(26, Math.round(maxLogoW * 0.55));
-                const ratio = Math.min(
-                    maxLogoW / this.brandLogoImage.naturalWidth,
-                    maxLogoH / this.brandLogoImage.naturalHeight
-                );
-                const drawW = Math.round(this.brandLogoImage.naturalWidth * ratio);
-                const drawH = Math.round(this.brandLogoImage.naturalHeight * ratio);
-                const pillPadX = 10;
-                const pillPadY = 6;
-                const pillW = drawW + pillPadX * 2;
-                const pillH = drawH + pillPadY * 2;
-
-                drawRoundedRectPath(ctx, padding, padding, pillW, pillH, 10);
-                ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
-                ctx.fill();
-                ctx.strokeStyle = 'rgba(45, 54, 82, 0.22)';
-                ctx.lineWidth = 1;
-                ctx.stroke();
-
-                ctx.drawImage(this.brandLogoImage, padding + pillPadX, padding + pillPadY, drawW, drawH);
-            }
 
             // Bottom dark slate gradient stamp panel.
             const gradient = ctx.createLinearGradient(0, panelY - 26, 0, height);
@@ -609,16 +634,17 @@ function register(Alpine) {
             ctx.fillStyle = '#F5B195';
             ctx.fillRect(padding, panelY + 4, Math.round(width * 0.14), 3);
 
-            const mapSize = Math.max(76, Math.min(104, Math.round(panelHeight - padding * 1.1)));
-            const mapX = width - padding - mapSize;
-            const mapY = height - padding - mapSize;
-            const distanceBadge = this.distanceMeters !== null ? `${this.distanceMeters}m` : 'GPS OK';
+            // Right side of the bottom stamp: clean GayuhNet logo card only (no map graphic, no duplicate logo).
+            const logoBoxH = Math.max(58, Math.min(92, Math.round(panelHeight - padding * 1.15)));
+            const logoBoxW = Math.max(82, Math.min(Math.round(width * 0.28), Math.round(logoBoxH * 1.32)));
+            const logoBoxX = width - padding - logoBoxW;
+            const logoBoxY = height - padding - logoBoxH;
 
-            this.drawMiniMapStamp(ctx, mapX, mapY, mapSize, distanceBadge, this.brandLogoImage);
+            this.drawBrandLogoStamp(ctx, logoBoxX, logoBoxY, logoBoxW, logoBoxH, this.brandLogoImage);
 
-            const textMaxWidth = Math.max(160, mapX - padding * 2);
-            const fontSizeTitle = Math.max(13, Math.round(width * 0.027));
-            const fontSizeBody = Math.max(11, Math.round(width * 0.022));
+            const textMaxWidth = Math.max(150, logoBoxX - padding * 2);
+            const fontSizeTitle = Math.max(13, Math.round(shortEdge * 0.029));
+            const fontSizeBody = Math.max(11, Math.round(shortEdge * 0.024));
             const actionLabel = this.selectedAction === 'clock_out' ? 'CLOCK-OUT' : 'CLOCK-IN';
 
             ctx.textAlign = 'left';
@@ -641,7 +667,7 @@ function register(Alpine) {
                 `${this.employeeName} (${this.employeeCode})`,
                 padding + badgeW + 8,
                 cursorY,
-                Math.max(100, textMaxWidth - badgeW - 8)
+                Math.max(96, textMaxWidth - badgeW - 8)
             );
 
             cursorY += lineHeight + 4;
@@ -667,10 +693,10 @@ function register(Alpine) {
             ctx.fillText(officeLabel, padding, cursorY, textMaxWidth);
 
             // Prefer WebP on supporting browsers, falling back cleanly to JPEG (Safari/iOS WebKit) or PNG.
-            let blob = await canvasToBlob(canvas, 'image/webp', 0.78);
+            let blob = await canvasToBlob(canvas, 'image/webp', 0.8);
             if (blob && blob.type === 'image/webp') {
                 if (blob.size > TARGET_MAX_WEBP_BYTES) {
-                    const compressed = await canvasToBlob(canvas, 'image/webp', 0.65);
+                    const compressed = await canvasToBlob(canvas, 'image/webp', 0.68);
                     if (compressed && compressed.type === 'image/webp') {
                         blob = compressed;
                     }
@@ -679,10 +705,10 @@ function register(Alpine) {
                 return { blob, extension: 'webp', formatLabel: 'WebP' };
             }
 
-            blob = await canvasToBlob(canvas, 'image/jpeg', 0.84);
+            blob = await canvasToBlob(canvas, 'image/jpeg', 0.85);
             if (blob && blob.type === 'image/jpeg') {
                 if (blob.size > TARGET_MAX_WEBP_BYTES) {
-                    const compressed = await canvasToBlob(canvas, 'image/jpeg', 0.7);
+                    const compressed = await canvasToBlob(canvas, 'image/jpeg', 0.72);
                     if (compressed && compressed.type === 'image/jpeg') {
                         blob = compressed;
                     }

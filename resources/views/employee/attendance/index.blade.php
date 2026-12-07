@@ -235,7 +235,7 @@
                         <p class="text-ink-muted">
                             Kompresi otomatis <span x-text="lastPhotoFormatLabel"></span>: <strong class="text-primary-dark" x-text="lastPhotoSizeKb + ' KB'"></strong>
                         </p>
-                        <p class="text-xs text-ink-muted">Watermark logo GayuhNet, stamp peta lokasi, jam server WIB, dan koordinat GPS tertanam permanen.</p>
+                        <p class="text-xs text-ink-muted">Watermark logo GayuhNet, jam server WIB, lokasi kantor, dan koordinat GPS tertanam permanen.</p>
                     </div>
                 </div>
             </div>
@@ -494,7 +494,7 @@
                 playsinline
                 muted
                 :class="facingMode === 'user' ? '-scale-x-100' : ''"
-                class="absolute inset-0 h-full w-full object-cover"
+                class="absolute inset-0 h-full w-full object-contain bg-slate-950"
                 x-show="cameraStatus === 'ready'"
             ></video>
 
@@ -576,6 +576,45 @@
 
             <div class="relative z-10 px-4 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-slate-950/95 via-slate-950/75 to-transparent space-y-3">
                 <div x-show="submitError" x-cloak role="alert" class="max-w-lg mx-auto rounded-xl bg-danger px-4 py-2.5 text-xs font-bold text-white text-center" x-text="submitError"></div>
+
+                <div
+                    x-show="zoomSupported && cameraStatus === 'ready'"
+                    x-cloak
+                    class="max-w-lg mx-auto rounded-xl bg-slate-900/85 border border-white/15 px-3 py-2 flex items-center gap-2.5"
+                >
+                    <button
+                        type="button"
+                        @click="stepZoom(-1)"
+                        :disabled="submitting || zoomValue <= zoomMin"
+                        aria-label="Perkecil zoom kamera"
+                        class="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 text-sm font-bold text-white cursor-pointer disabled:opacity-40 shrink-0"
+                    >
+                        -
+                    </button>
+                    <div class="flex-1 flex items-center gap-2.5 min-w-0">
+                        <label for="camera-zoom-slider" class="text-[11px] font-bold text-accent tabular-nums shrink-0" x-text="formattedZoomLabel"></label>
+                        <input
+                            id="camera-zoom-slider"
+                            type="range"
+                            :min="zoomMin"
+                            :max="zoomMax"
+                            :step="zoomStep"
+                            :value="zoomValue"
+                            @input="applyZoom($event.target.value)"
+                            aria-label="Atur zoom kamera"
+                            class="w-full accent-accent cursor-pointer"
+                        >
+                    </div>
+                    <button
+                        type="button"
+                        @click="stepZoom(1)"
+                        :disabled="submitting || zoomValue >= zoomMax"
+                        aria-label="Perbesar zoom kamera"
+                        class="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 text-sm font-bold text-white cursor-pointer disabled:opacity-40 shrink-0"
+                    >
+                        +
+                    </button>
+                </div>
 
                 <div class="max-w-lg mx-auto rounded-xl bg-slate-900/85 border border-white/15 px-3.5 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
                     <span class="font-semibold text-white truncate">{{ $user->name }} ({{ $user->employee_code }})</span>
