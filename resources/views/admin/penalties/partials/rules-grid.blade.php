@@ -1,5 +1,5 @@
 <div x-show="activeTab === 'rules'" x-cloak class="space-y-4">
-    <div class="rounded-2xl bg-surface p-5 shadow-card border border-border flex flex-wrap items-center justify-between gap-4">
+    <div class="rounded-2xl bg-surface p-5 border border-border flex flex-wrap items-center justify-between gap-4">
         <div>
             <h2 class="text-base font-bold text-primary-dark">Master Aturan Denda (penalty_rules)</h2>
             <p class="text-xs text-ink-muted mt-0.5">Skema Telat Berjenjang diprioritaskan saat Clock-In jika aktif; jika tidak ada tier yang cocok, skema Telat Per Menit aktif akan dipakai. Setiap aturan dapat berupa denda nominal (Rp), potong kuota cuti (hari), atau keduanya.</p>
@@ -24,7 +24,7 @@
                     'is_active' => $rule->is_active,
                 ];
             @endphp
-            <div class="rounded-2xl bg-surface p-5 shadow-card border border-border flex flex-col justify-between gap-4">
+            <div class="rounded-2xl bg-surface p-5 border border-border flex flex-col justify-between gap-4">
                 <div class="space-y-2.5">
                     <div class="flex items-start justify-between gap-2">
                         <div>
@@ -106,9 +106,16 @@
                 </div>
             </div>
         @empty
-            <div class="md:col-span-2 rounded-2xl bg-surface p-10 text-center shadow-card border border-border">
+            <div class="md:col-span-2 rounded-2xl bg-surface p-10 text-center border border-border space-y-3">
                 <p class="text-sm font-bold text-primary-dark">Belum ada aturan denda terdaftar.</p>
-                <p class="text-xs text-ink-muted mt-1">Klik tombol Tambah Aturan Denda untuk menambahkan aturan keterlambatan, potong cuti, atau tidak absen pulang.</p>
+                <p class="text-xs text-ink-muted">Tambahkan aturan keterlambatan, potong cuti, atau tidak absen pulang agar perhitungan sanksi berjalan otomatis.</p>
+                <button
+                    type="button"
+                    @click="createRuleModal = true"
+                    class="inline-flex items-center justify-center min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2 text-xs font-bold text-white transition cursor-pointer"
+                >
+                    + Tambah Aturan Pertama
+                </button>
             </div>
         @endforelse
     </div>

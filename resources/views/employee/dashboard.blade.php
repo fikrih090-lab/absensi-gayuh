@@ -141,25 +141,25 @@
         </div>
 
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Hadir Bulan Ini</p>
                 <p class="mt-1.5 text-2xl font-bold text-primary-dark tabular-nums">{{ $monthlySummary['present'] }}</p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Terlambat</p>
                 <p class="mt-1.5 text-2xl font-bold text-warning tabular-nums">{{ $monthlySummary['late'] }}</p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Total Menit Telat</p>
                 <p class="mt-1.5 text-2xl font-bold text-primary-dark tabular-nums">{{ $monthlySummary['total_late_minutes'] }} <span class="text-xs font-medium text-ink-muted">mnt</span></p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Izin Menunggu</p>
                 <p class="mt-1.5 text-2xl font-bold text-accent-strong tabular-nums">{{ $monthlySummary['pending_leaves'] }}</p>
             </div>
         </div>
 
-        <div class="rounded-2xl bg-surface p-5 sm:p-6 shadow-card border border-border">
+        <div class="rounded-2xl bg-surface p-5 sm:p-6 border border-border">
             <div class="flex items-center justify-between gap-2 mb-4">
                 <div>
                     <h3 class="text-base font-bold text-primary-dark">Riwayat Absensi Terakhir</h3>
@@ -171,9 +171,15 @@
             </div>
 
             @if ($recentAttendances->isEmpty())
-            <div class="rounded-xl bg-surface-muted p-6 text-center space-y-2 border border-border">
+            <div class="rounded-xl bg-surface-muted p-6 text-center space-y-3 border border-border">
                 <p class="text-sm font-bold text-primary-dark">Belum ada catatan absensi Anda.</p>
                 <p class="text-xs text-ink-muted">Lakukan absen masuk melalui halaman Absensi untuk mulai mencatat kehadiran.</p>
+                <a
+                    href="{{ route('employee.attendance.index') }}"
+                    class="inline-flex items-center justify-center min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2 text-xs font-bold text-white transition"
+                >
+                    Buka Halaman Absensi
+                </a>
             </div>
             @else
             <div class="divide-y divide-border">

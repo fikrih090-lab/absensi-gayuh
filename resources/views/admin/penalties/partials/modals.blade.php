@@ -187,7 +187,7 @@
                         class="w-full min-h-[44px] rounded-xl bg-surface border border-border px-3 py-2 text-sm"
                     >
                 </div>
-                <p class="text-[11px] text-primary-dark/80 leading-relaxed">
+                <p class="text-xs text-ink-muted leading-relaxed">
                     Otomatis memotong sisa kuota cuti tahunan karyawan tetap saat pelanggaran terjadi (tidak memotong kuota untuk Magang/PKL). Kuota dikembalikan jika denda dibebaskan.
                 </p>
             </div>
@@ -296,7 +296,7 @@
                         class="w-full min-h-[44px] rounded-xl bg-surface border border-border px-3 py-2 text-sm"
                     >
                 </div>
-                <p class="text-[11px] text-primary-dark/80 leading-relaxed">
+                <p class="text-xs text-ink-muted leading-relaxed">
                     Otomatis memotong sisa kuota cuti tahunan karyawan tetap saat pelanggaran terjadi (tidak memotong kuota untuk Magang/PKL).
                 </p>
             </div>

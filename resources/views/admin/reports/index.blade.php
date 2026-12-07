@@ -1,6 +1,6 @@
 <x-layouts.app title="Rekap & Export Laporan">
     <div x-data="{ tab: 'summary' }" class="space-y-6">
-        <div class="rounded-2xl bg-surface p-5 shadow-card border border-border space-y-4">
+        <div class="rounded-2xl bg-surface p-5 border border-border space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h2 class="text-base font-bold text-primary-dark">Rekapitulasi Kehadiran &amp; Payroll</h2>
@@ -70,58 +70,58 @@
         </div>
 
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Karyawan</p>
                 <p class="mt-1 text-xl font-bold text-primary-dark tabular-nums">{{ $report['totals']['employees'] }}</p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Total Hadir</p>
                 <p class="mt-1 text-xl font-bold text-success tabular-nums">{{ $report['totals']['attended'] }}</p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Total Telat</p>
                 <p class="mt-1 text-xl font-bold text-warning tabular-nums">{{ $report['totals']['late'] }}x <span class="text-xs font-medium text-ink-muted">({{ $report['totals']['late_minutes'] }}m)</span></p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Hari Izin/Cuti</p>
                 <p class="mt-1 text-xl font-bold text-accent-strong tabular-nums">{{ $report['totals']['leave_days'] }}</p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Total Jam Kerja</p>
                 <p class="mt-1 text-xl font-bold text-primary-dark tabular-nums">{{ $report['totals']['formatted_work_hours'] }}</p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Tdk Absen Pulang</p>
                 <p class="mt-1 text-xl font-bold text-danger tabular-nums">{{ $report['totals']['missing_clock_out'] }}</p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Total Denda (Rp)</p>
                 <p class="mt-1 text-lg font-bold text-danger tabular-nums">{{ $report['totals']['formatted_penalty'] }}</p>
                 @if (($report['totals']['leave_deduction_days'] ?? 0) > 0)
                 <p class="text-[11px] font-bold text-accent-strong mt-0.5">Potong Cuti: {{ $report['totals']['leave_deduction_days'] }} hari</p>
                 @endif
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
-                <p class="text-xs font-semibold text-ink-muted">Anomali Flag</p>
+            <div class="rounded-2xl bg-surface p-4 border border-border">
+                <p class="text-xs font-semibold text-ink-muted">Anomali</p>
                 <p class="mt-1 text-xl font-bold text-warning tabular-nums">{{ $report['totals']['flagged'] }}</p>
             </div>
         </div>
 
-        <div class="rounded-2xl bg-surface shadow-card border border-border overflow-hidden">
+        <div class="rounded-2xl bg-surface border border-border overflow-hidden">
             <div class="px-5 py-4 border-b border-border flex items-center justify-between gap-3">
                 <div class="inline-flex rounded-xl bg-surface-muted p-1 text-xs font-bold gap-1">
                     <button
                         type="button"
                         @click="tab = 'summary'"
                         :class="tab === 'summary' ? 'bg-surface text-primary-dark shadow-xs' : 'text-ink-muted'"
-                        class="min-h-[40px] rounded-lg px-3.5 py-1.5 transition cursor-pointer">
+                        class="min-h-[44px] rounded-lg px-3.5 py-2 transition cursor-pointer">
                         Rekap Payroll ({{ $report['summary_rows']->count() }})
                     </button>
                     <button
                         type="button"
                         @click="tab = 'detail'"
                         :class="tab === 'detail' ? 'bg-surface text-primary-dark shadow-xs' : 'text-ink-muted'"
-                        class="min-h-[40px] rounded-lg px-3.5 py-1.5 transition cursor-pointer">
+                        class="min-h-[44px] rounded-lg px-3.5 py-2 transition cursor-pointer">
                         Log Harian ({{ $detailRows->total() }})
                     </button>
                 </div>
@@ -129,7 +129,7 @@
 
             <div x-show="tab === 'summary'" class="overflow-x-auto">
                 <table class="w-full text-left text-xs">
-                    <thead class="bg-surface-muted text-[11px] uppercase tracking-wider text-ink-muted">
+                    <thead class="bg-surface-muted text-xs font-semibold text-ink-muted">
                         <tr>
                             <th class="px-4 py-3.5 font-bold">Karyawan</th>
                             <th class="px-3 py-3.5 font-bold text-center">Hadir</th>
@@ -144,7 +144,7 @@
                             <th class="px-3 py-3.5 font-bold text-center">Tdk Pulang</th>
                             <th class="px-3 py-3.5 font-bold text-right">Total Denda (Rp)</th>
                             <th class="px-3 py-3.5 font-bold text-center">Potong Cuti</th>
-                            <th class="px-3 py-3.5 font-bold text-center">Flag</th>
+                            <th class="px-3 py-3.5 font-bold text-center">Anomali</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-border tabular-nums">
@@ -202,7 +202,7 @@
             <div x-show="tab === 'detail'" x-cloak>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left text-xs">
-                        <thead class="bg-surface-muted text-[11px] uppercase tracking-wider text-ink-muted">
+                        <thead class="bg-surface-muted text-xs font-semibold text-ink-muted">
                             <tr>
                                 <th class="px-4 py-3.5 font-bold">Tanggal</th>
                                 <th class="px-4 py-3.5 font-bold">Karyawan</th>

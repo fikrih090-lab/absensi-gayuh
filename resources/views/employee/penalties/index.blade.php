@@ -1,6 +1,6 @@
 <x-layouts.app title="Riwayat Denda">
     <div class="space-y-6">
-        <div class="rounded-2xl bg-surface p-5 shadow-card border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="rounded-2xl bg-surface p-5 border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
                 <h2 class="text-base font-bold text-primary-dark">Rincian Denda Kehadiran</h2>
                 <p class="text-xs text-ink-muted mt-0.5">Periode {{ $selectedMonth->translatedFormat('F Y') }} (termasuk keterlambatan dan tidak absen pulang)</p>
@@ -45,17 +45,17 @@
             </div>
 
             <div class="lg:col-span-7 grid grid-cols-3 gap-3 sm:gap-4">
-                <div class="rounded-2xl bg-surface p-4 shadow-card border border-border flex flex-col justify-between">
+                <div class="rounded-2xl bg-surface p-4 border border-border flex flex-col justify-between">
                     <p class="text-xs font-semibold text-ink-muted">Denda Aktif</p>
                     <p class="mt-2 text-2xl font-bold text-danger tabular-nums">{{ $summary['active_count'] }}</p>
                     <p class="text-[11px] text-ink-muted mt-1">kasus bulan ini</p>
                 </div>
-                <div class="rounded-2xl bg-surface p-4 shadow-card border border-border flex flex-col justify-between">
+                <div class="rounded-2xl bg-surface p-4 border border-border flex flex-col justify-between">
                     <p class="text-xs font-semibold text-ink-muted">Dibebaskan</p>
                     <p class="mt-2 text-2xl font-bold text-success tabular-nums">{{ $summary['waived_count'] }}</p>
-                    <p class="text-[11px] text-ink-muted mt-1">waived oleh HRD</p>
+                    <p class="text-[11px] text-ink-muted mt-1">dibebaskan oleh HRD</p>
                 </div>
-                <div class="rounded-2xl bg-surface p-4 shadow-card border border-border flex flex-col justify-between">
+                <div class="rounded-2xl bg-surface p-4 border border-border flex flex-col justify-between">
                     <p class="text-xs font-semibold text-ink-muted">Tdk Absen Pulang</p>
                     <p class="mt-2 text-2xl font-bold text-warning tabular-nums">{{ $summary['missing_clock_out_count'] }}</p>
                     <p class="text-[11px] text-ink-muted mt-1">kejadian</p>
@@ -63,7 +63,7 @@
             </div>
         </div>
 
-        <div class="rounded-2xl bg-surface shadow-card border border-border overflow-hidden">
+        <div class="rounded-2xl bg-surface border border-border overflow-hidden">
             @if ($penalties->isEmpty())
                 <div class="p-10 text-center space-y-1.5">
                     <p class="text-sm font-bold text-primary-dark">Tidak ada catatan denda pada {{ $selectedMonth->translatedFormat('F Y') }}.</p>
@@ -72,7 +72,7 @@
             @else
                 <div class="hidden md:block overflow-x-auto">
                     <table class="w-full text-left text-xs">
-                        <thead class="bg-surface-muted text-[11px] uppercase tracking-wider text-ink-muted">
+                        <thead class="bg-surface-muted text-xs font-semibold text-ink-muted">
                             <tr>
                                 <th class="px-5 py-3.5 font-bold">Tanggal</th>
                                 <th class="px-4 py-3.5 font-bold">Jenis Pelanggaran</th>

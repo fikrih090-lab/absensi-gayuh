@@ -1,7 +1,7 @@
 <x-layouts.app title="Jadwal Shift Karyawan">
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div class="lg:col-span-4">
-            <div class="rounded-2xl bg-surface p-5 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-5 border border-border">
                 <h2 class="text-base font-bold text-primary-dark">Tetapkan Jadwal Shift</h2>
                 <p class="text-xs text-ink-muted mt-0.5">Tetapkan shift untuk satu hari atau sekaligus rentang tanggal.</p>
 
@@ -44,7 +44,7 @@
         </div>
 
         <div class="lg:col-span-8 space-y-4">
-            <form method="GET" action="{{ route('admin.schedules.index') }}" class="rounded-2xl bg-surface p-4 shadow-card border border-border grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <form method="GET" action="{{ route('admin.schedules.index') }}" class="rounded-2xl bg-surface p-4 border border-border grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <div class="sm:col-span-5">
                     <label for="filter-start" class="block text-xs font-bold text-ink-muted mb-1">Mulai Minggu</label>
                     <input id="filter-start" type="date" name="start_date" value="{{ $weekStart->toDateString() }}" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs font-semibold">
@@ -65,7 +65,7 @@
                 </div>
             </form>
 
-            <div class="rounded-2xl bg-surface shadow-card border border-border overflow-hidden">
+            <div class="rounded-2xl bg-surface border border-border overflow-hidden">
                 <div class="px-5 py-3.5 border-b border-border flex items-center justify-between text-xs">
                     <span class="font-bold text-primary-dark">
                         Periode {{ $weekStart->format('d M Y') }} s.d. {{ $weekEnd->format('d M Y') }}
@@ -75,7 +75,7 @@
 
                 <div class="overflow-x-auto">
                     <table class="w-full text-left text-sm">
-                        <thead class="bg-surface-muted text-[11px] uppercase tracking-wider text-ink-muted">
+                        <thead class="bg-surface-muted text-xs font-semibold text-ink-muted">
                             <tr>
                                 <th class="px-5 py-3 font-bold">Tanggal</th>
                                 <th class="px-5 py-3 font-bold">Karyawan</th>

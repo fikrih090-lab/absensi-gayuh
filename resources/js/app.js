@@ -1,4 +1,5 @@
 import Alpine from 'alpinejs';
+import { registerDialogFocusTrap } from './dialog-focus';
 import { registerPwa } from './pwa';
 import { registerTheme } from './theme';
 import { formatWibLongDate, formatWibTime } from './wib-clock';
@@ -7,6 +8,7 @@ window.Alpine = Alpine;
 
 registerPwa(Alpine);
 registerTheme(Alpine);
+registerDialogFocusTrap();
 
 // Syncs display with initial Laravel server timestamp instead of trusting device clock.
 Alpine.data('serverClock', (serverTimestampMs) => ({

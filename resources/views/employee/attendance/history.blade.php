@@ -10,7 +10,7 @@
         }"
         @keydown.escape.window="previewModal = false"
         class="space-y-6">
-        <div class="rounded-2xl bg-surface p-5 shadow-card border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="rounded-2xl bg-surface p-5 border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
                 <h2 class="text-base font-bold text-primary-dark">Log Kehadiran Bulanan</h2>
                 <p class="text-xs text-ink-muted mt-0.5">Periode {{ $selectedMonth->translatedFormat('F Y') }}</p>
@@ -41,25 +41,25 @@
         </div>
 
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Total Hadir</p>
                 <p class="mt-1.5 text-2xl font-bold text-primary-dark tabular-nums">{{ $summary['total_days'] }} <span class="text-xs font-medium text-ink-muted">hari</span></p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Total Jam Kerja</p>
                 <p class="mt-1.5 text-2xl font-bold text-primary-dark tabular-nums">{{ $summary['formatted_total_hours'] }}</p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Hari Terlambat</p>
                 <p class="mt-1.5 text-2xl font-bold text-warning tabular-nums">{{ $summary['late_days'] }} <span class="text-xs font-medium text-ink-muted">hari</span></p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Akumulasi Telat</p>
                 <p class="mt-1.5 text-2xl font-bold text-accent-strong tabular-nums">{{ $summary['total_late_minutes'] }} <span class="text-xs font-medium text-ink-muted">mnt</span></p>
             </div>
         </div>
 
-        <div class="rounded-2xl bg-surface shadow-card border border-border overflow-hidden">
+        <div class="rounded-2xl bg-surface border border-border overflow-hidden">
             @if ($attendances->isEmpty())
             <div class="p-10 text-center space-y-2">
                 <p class="text-sm font-bold text-primary-dark">Belum ada catatan absensi pada {{ $selectedMonth->translatedFormat('F Y') }}.</p>
@@ -68,7 +68,7 @@
             @else
             <div class="hidden md:block overflow-x-auto">
                 <table class="w-full text-left text-sm">
-                    <thead class="bg-surface-muted text-[11px] uppercase tracking-wider text-ink-muted">
+                    <thead class="bg-surface-muted text-xs font-semibold text-ink-muted">
                         <tr>
                             <th class="px-5 py-3.5 font-bold">Tanggal &amp; Shift</th>
                             <th class="px-5 py-3.5 font-bold">Clock-In</th>

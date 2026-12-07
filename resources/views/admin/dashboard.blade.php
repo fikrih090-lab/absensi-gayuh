@@ -25,101 +25,105 @@
         }"
         class="grid grid-cols-1 xl:grid-cols-12 gap-6"
     >
-        {{-- Left & Center Main Column (8/12) --}}
         <div class="xl:col-span-8 space-y-6">
-            {{-- KPI Summary Cards --}}
-            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
-                <div class="rounded-2xl bg-surface p-4 shadow-card border border-border flex items-center justify-between gap-2">
-                    <div>
-                        <p class="text-xs font-semibold text-ink-muted">Hadir</p>
-                        <p class="mt-1 text-2xl font-bold text-primary-dark tabular-nums">{{ $stats['present'] }}</p>
+            <div class="space-y-3">
+                <div class="rounded-2xl bg-surface border border-border grid grid-cols-3 divide-x divide-border">
+                    <div class="p-4 flex items-center justify-between gap-2">
+                        <div>
+                            <p class="text-xs font-semibold text-ink-muted">Hadir</p>
+                            <p class="mt-1 text-2xl font-bold text-primary-dark tabular-nums">{{ $stats['present'] }}</p>
+                        </div>
+                        <span class="hidden sm:flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-white" aria-hidden="true">
+                            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                                <path d="M20 6 9 17l-5-5" />
+                            </svg>
+                        </span>
                     </div>
-                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-white" aria-hidden="true">
-                        <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                            <path d="M20 6 9 17l-5-5" />
-                        </svg>
-                    </span>
+
+                    <div class="p-4 flex items-center justify-between gap-2">
+                        <div>
+                            <p class="text-xs font-semibold text-ink-muted">Terlambat</p>
+                            <p class="mt-1 text-2xl font-bold text-warning tabular-nums">{{ $stats['late'] }}</p>
+                        </div>
+                        <span class="hidden sm:flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-warning-soft text-warning" aria-hidden="true">
+                            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                                <circle cx="12" cy="12" r="9" />
+                                <path d="M12 7v5l3 2" />
+                            </svg>
+                        </span>
+                    </div>
+
+                    <div class="p-4 flex items-center justify-between gap-2">
+                        <div>
+                            <p class="text-xs font-semibold text-ink-muted">Izin / Cuti</p>
+                            <p class="mt-1 text-2xl font-bold text-primary-dark tabular-nums">{{ $stats['on_leave'] }}</p>
+                        </div>
+                        <span class="hidden sm:flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-strong" aria-hidden="true">
+                            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <rect width="18" height="18" x="3" y="4" rx="2" />
+                                <path d="M8 2v4M16 2v4M3 10h18" />
+                            </svg>
+                        </span>
+                    </div>
                 </div>
 
-                <div class="rounded-2xl bg-surface p-4 shadow-card border border-border flex items-center justify-between gap-2">
-                    <div>
-                        <p class="text-xs font-semibold text-ink-muted">Terlambat</p>
-                        <p class="mt-1 text-2xl font-bold text-primary-dark tabular-nums">{{ $stats['late'] }}</p>
-                    </div>
-                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-warning-soft text-warning" aria-hidden="true">
-                        <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                            <circle cx="12" cy="12" r="9" />
-                            <path d="M12 7v5l3 2" />
-                        </svg>
-                    </span>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <button
+                        type="button"
+                        @click="activeTab = 'missing'"
+                        class="rounded-2xl bg-surface p-4 border border-border hover:border-primary flex items-center justify-between gap-3 text-left transition cursor-pointer min-h-[76px]"
+                    >
+                        <div>
+                            <p class="text-xs font-semibold text-ink-muted">Belum Absen</p>
+                            <p class="mt-1 text-2xl font-bold text-primary-dark tabular-nums">{{ $stats['not_checked_in'] }}</p>
+                            <p class="mt-0.5 text-[11px] font-semibold text-ink-muted">Lihat daftar</p>
+                        </div>
+                        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary-dark" aria-hidden="true">
+                            <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                                <circle cx="9" cy="7" r="4" />
+                            </svg>
+                        </span>
+                    </button>
+
+                    <a
+                        href="{{ route('admin.dashboard', ['status' => 'missing_clock_out_recent']) }}"
+                        class="rounded-2xl bg-surface p-4 border border-danger/35 hover:border-danger flex items-center justify-between gap-3 transition min-h-[76px]"
+                    >
+                        <div>
+                            <p class="text-xs font-semibold text-ink-muted">Tdk Absen Pulang (30h)</p>
+                            <p class="mt-1 text-2xl font-bold text-danger tabular-nums">{{ $stats['missing_clock_out'] }}</p>
+                            <p class="mt-0.5 text-[11px] font-semibold text-danger">Perlu tindak lanjut</p>
+                        </div>
+                        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-danger-soft text-danger" aria-hidden="true">
+                            <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                                <circle cx="12" cy="12" r="9" />
+                                <path d="M12 8v4M12 16h.01" />
+                            </svg>
+                        </span>
+                    </a>
+
+                    <a
+                        href="{{ route('admin.dashboard', ['status' => 'flagged_recent']) }}"
+                        class="rounded-2xl bg-surface p-4 border border-warning/40 hover:border-warning flex items-center justify-between gap-3 transition min-h-[76px]"
+                    >
+                        <div>
+                            <p class="text-xs font-semibold text-ink-muted">Anomali (7h)</p>
+                            <p class="mt-1 text-2xl font-bold text-warning tabular-nums">{{ $stats['flagged'] }}</p>
+                            <p class="mt-0.5 text-[11px] font-semibold text-warning">Periksa perangkat</p>
+                        </div>
+                        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-warning-soft text-warning" aria-hidden="true">
+                            <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                                <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+                                <path d="M12 9v4M12 17h.01" />
+                            </svg>
+                        </span>
+                    </a>
                 </div>
-
-                <div class="rounded-2xl bg-surface p-4 shadow-card border border-border flex items-center justify-between gap-2">
-                    <div>
-                        <p class="text-xs font-semibold text-ink-muted">Izin / Cuti</p>
-                        <p class="mt-1 text-2xl font-bold text-primary-dark tabular-nums">{{ $stats['on_leave'] }}</p>
-                    </div>
-                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent-strong" aria-hidden="true">
-                        <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <rect width="18" height="18" x="3" y="4" rx="2" />
-                            <path d="M8 2v4M16 2v4M3 10h18" />
-                        </svg>
-                    </span>
-                </div>
-
-                <button
-                    type="button"
-                    @click="activeTab = 'missing'"
-                    class="rounded-2xl bg-surface p-4 shadow-card border border-border hover:border-primary flex items-center justify-between gap-2 text-left transition cursor-pointer min-h-[76px]"
-                >
-                    <div>
-                        <p class="text-xs font-semibold text-ink-muted">Belum Absen</p>
-                        <p class="mt-1 text-2xl font-bold text-primary-dark tabular-nums">{{ $stats['not_checked_in'] }}</p>
-                    </div>
-                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary-dark" aria-hidden="true">
-                        <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                            <circle cx="9" cy="7" r="4" />
-                        </svg>
-                    </span>
-                </button>
-
-                <a
-                    href="{{ route('admin.dashboard', ['status' => 'missing_clock_out_recent']) }}"
-                    class="rounded-2xl bg-surface p-4 shadow-card border border-border hover:border-danger flex items-center justify-between gap-2 transition min-h-[76px]"
-                >
-                    <div>
-                        <p class="text-xs font-semibold text-ink-muted">Tdk Absen Pulang (30h)</p>
-                        <p class="mt-1 text-2xl font-bold text-danger tabular-nums">{{ $stats['missing_clock_out'] }}</p>
-                    </div>
-                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-danger-soft text-danger" aria-hidden="true">
-                        <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                            <circle cx="12" cy="12" r="9" />
-                            <path d="M12 8v4M12 16h.01" />
-                        </svg>
-                    </span>
-                </a>
-
-                <a
-                    href="{{ route('admin.dashboard', ['status' => 'flagged_recent']) }}"
-                    class="rounded-2xl bg-surface p-4 shadow-card border border-border hover:border-warning flex items-center justify-between gap-2 transition min-h-[76px]"
-                >
-                    <div>
-                        <p class="text-xs font-semibold text-ink-muted">Anomali (7h)</p>
-                        <p class="mt-1 text-2xl font-bold text-warning tabular-nums">{{ $stats['flagged'] }}</p>
-                    </div>
-                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-warning-soft text-warning" aria-hidden="true">
-                        <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-                            <path d="M12 9v4M12 17h.01" />
-                        </svg>
-                    </span>
-                </a>
             </div>
 
-            {{-- Charts Row --}}
             <div class="grid grid-cols-1 md:grid-cols-12 gap-5">
-                <div class="md:col-span-8 rounded-2xl bg-surface p-5 sm:p-6 shadow-card border border-border">
+                <div class="md:col-span-8 rounded-2xl bg-surface p-5 sm:p-6 border border-border">
                     <div class="flex flex-wrap items-center justify-between gap-3">
                         <div>
                             <h2 class="text-base font-bold text-primary-dark">Kehadiran Harian, 7 Hari Terakhir</h2>
@@ -127,11 +131,11 @@
                         </div>
                         <div class="flex items-center gap-4 text-xs font-semibold text-ink-muted">
                             <span class="inline-flex items-center gap-1.5">
-                                <span class="h-2.5 w-2.5 rounded-full bg-accent border border-accent-strong/40"></span>
+                                <span class="h-2.5 w-2.5 rounded-full bg-chart-accent"></span>
                                 Hadir
                             </span>
                             <span class="inline-flex items-center gap-1.5">
-                                <span class="h-2.5 w-2.5 rounded-full bg-primary"></span>
+                                <span class="h-2.5 w-2.5 rounded-full bg-chart-primary"></span>
                                 Terlambat
                             </span>
                         </div>
@@ -146,12 +150,12 @@
                             <div class="flex-1 flex flex-col items-center gap-2 h-full justify-end">
                                 <div class="w-full flex items-end justify-center gap-1.5 h-28">
                                     <div
-                                        class="w-3 sm:w-3.5 rounded-t-full bg-accent"
+                                        class="w-3 sm:w-3.5 rounded-t-full bg-chart-accent"
                                         style="height: {{ $day['present'] > 0 ? $presentHeight : 6 }}%;"
                                         title="{{ $day['date'] }}: {{ $day['present'] }} Hadir"
                                     ></div>
                                     <div
-                                        class="w-3 sm:w-3.5 rounded-t-full bg-primary"
+                                        class="w-3 sm:w-3.5 rounded-t-full bg-chart-primary"
                                         style="height: {{ $day['late'] > 0 ? $lateHeight : 6 }}%;"
                                         title="{{ $day['date'] }}: {{ $day['late'] }} Terlambat"
                                     ></div>
@@ -165,7 +169,7 @@
                     </div>
                 </div>
 
-                <div class="md:col-span-4 rounded-2xl bg-surface p-5 sm:p-6 shadow-card border border-border flex flex-col justify-between">
+                <div class="md:col-span-4 rounded-2xl bg-surface p-5 sm:p-6 border border-border flex flex-col justify-between">
                     <div class="flex items-center justify-between">
                         <h2 class="text-base font-bold text-primary-dark">Rasio Kehadiran</h2>
                         <span class="text-xs font-bold text-ink-muted">{{ $stats['total_employees'] }} Staf</span>
@@ -179,7 +183,7 @@
                                     cx="60"
                                     cy="60"
                                     r="48"
-                                    class="stroke-primary dark:stroke-[#7C91C4]"
+                                    class="stroke-chart-primary"
                                     stroke-width="10"
                                     stroke-linecap="round"
                                     fill="none"
@@ -190,7 +194,7 @@
                                     cx="60"
                                     cy="60"
                                     r="34"
-                                    class="stroke-accent"
+                                    class="stroke-chart-accent"
                                     stroke-width="8"
                                     stroke-linecap="round"
                                     fill="none"
@@ -207,14 +211,14 @@
                     <div class="grid grid-cols-2 gap-3 pt-2 border-t border-border">
                         <div>
                             <span class="inline-flex items-center gap-1.5 text-xs text-ink-muted">
-                                <span class="h-2.5 w-2.5 rounded-full bg-accent"></span>
+                                <span class="h-2.5 w-2.5 rounded-full bg-chart-accent"></span>
                                 Tepat Waktu
                             </span>
                             <p class="mt-0.5 text-sm font-bold text-primary-dark tabular-nums">{{ $onTimePercent }}%</p>
                         </div>
                         <div>
                             <span class="inline-flex items-center gap-1.5 text-xs text-ink-muted">
-                                <span class="h-2.5 w-2.5 rounded-full bg-primary"></span>
+                                <span class="h-2.5 w-2.5 rounded-full bg-chart-primary"></span>
                                 Total Masuk
                             </span>
                             <p class="mt-0.5 text-sm font-bold text-primary-dark tabular-nums">{{ $presentPercent }}%</p>
@@ -223,8 +227,7 @@
                 </div>
             </div>
 
-            {{-- Real-Time Monitoring Table --}}
-            <div class="rounded-2xl bg-surface p-5 sm:p-6 shadow-card border border-border space-y-4">
+            <div class="rounded-2xl bg-surface p-5 sm:p-6 border border-border space-y-4">
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <h2 class="text-base font-bold text-primary-dark">Monitoring Kehadiran Real-Time</h2>
@@ -244,7 +247,7 @@
                             type="button"
                             @click="activeTab = 'attendance'"
                             :class="activeTab === 'attendance' ? 'bg-surface text-primary-dark shadow-xs' : 'text-ink-muted'"
-                            class="min-h-[40px] rounded-lg px-3.5 py-2 transition cursor-pointer"
+                            class="min-h-[44px] rounded-lg px-3.5 py-2 transition cursor-pointer"
                         >
                             Sudah Absen ({{ $monitoredAttendances->total() }})
                         </button>
@@ -252,7 +255,7 @@
                             type="button"
                             @click="activeTab = 'missing'"
                             :class="activeTab === 'missing' ? 'bg-surface text-primary-dark shadow-xs' : 'text-ink-muted'"
-                            class="min-h-[40px] rounded-lg px-3.5 py-2 transition cursor-pointer"
+                            class="min-h-[44px] rounded-lg px-3.5 py-2 transition cursor-pointer"
                         >
                             Belum Absen ({{ $notCheckedInUsers->count() }})
                         </button>
@@ -297,7 +300,7 @@
                         <option value="absent" @selected($filters['status'] === 'absent')>Tidak Hadir</option>
                         <option value="missing_clock_out" @selected($filters['status'] === 'missing_clock_out')>Tidak Absen Pulang</option>
                         <option value="missing_clock_out_recent" @selected($filters['status'] === 'missing_clock_out_recent')>Tidak Absen Pulang (30 Hari)</option>
-                        <option value="flagged" @selected($filters['status'] === 'flagged')>Flagged Hari Ini</option>
+                        <option value="flagged" @selected($filters['status'] === 'flagged')>Anomali Hari Ini</option>
                         <option value="flagged_recent" @selected($filters['status'] === 'flagged_recent')>Anomali (7 Hari)</option>
                     </select>
                     <button
@@ -317,7 +320,7 @@
                     @else
                         <div class="overflow-x-auto -mx-5 sm:-mx-6 px-5 sm:px-6">
                             <table class="w-full text-left text-xs">
-                                <thead class="text-[11px] uppercase tracking-wider text-ink-muted border-b border-border">
+                                <thead class="text-xs font-semibold text-ink-muted border-b border-border">
                                     <tr>
                                         <th class="py-3 pr-3 font-bold">Karyawan</th>
                                         <th class="py-3 px-3 font-bold">Masuk / Pulang</th>
@@ -361,7 +364,7 @@
                                                     <span class="font-bold text-primary-dark">{{ $att->user?->name }}</span>
                                                     @if ($att->is_flagged)
                                                         <span class="rounded-full bg-warning-soft border border-warning/35 px-2 py-0.5 text-[11px] font-bold text-warning">
-                                                            Flagged
+                                                            Anomali
                                                         </span>
                                                     @endif
                                                 </div>
@@ -449,13 +452,12 @@
             </div>
         </div>
 
-        {{-- Right Sidebar Column (4/12) --}}
         <div class="xl:col-span-4 space-y-6">
             @include('admin.partials.calendar-card')
 
             <div class="rounded-2xl bg-accent p-6 border border-accent-hover">
                 <span class="inline-flex items-center rounded-lg bg-surface px-3 py-1 text-xs font-bold text-primary-dark">
-                    Approval HRD
+                    Persetujuan HRD
                 </span>
                 <h3 class="mt-3 text-lg font-bold leading-snug text-primary-dark">
                     {{ $stats['pending_leaves'] }} pengajuan izin dan cuti menunggu keputusan

@@ -82,7 +82,7 @@
                 </div>
             </div>
 
-            <div class="rounded-2xl bg-surface p-5 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-5 border border-border">
                 <div class="flex items-center justify-between gap-3 mb-4">
                     <div>
                         <h2 class="text-base font-bold text-primary-dark">Kamera Selfie Langsung</h2>
@@ -230,7 +230,7 @@
         </div>
 
         <div class="lg:col-span-5 space-y-5">
-            <div class="rounded-2xl bg-surface p-5 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-5 border border-border">
                 <div class="flex items-center justify-between gap-2">
                     <h2 class="text-sm font-bold text-primary-dark">Jadwal Shift &amp; Sesi</h2>
                     @if ($isDynamicShift ?? false)
@@ -352,7 +352,7 @@
                 @endif
             </div>
 
-            <div class="rounded-2xl bg-surface p-5 shadow-card border border-border space-y-4">
+            <div class="rounded-2xl bg-surface p-5 border border-border space-y-4">
                 <div class="flex items-center justify-between gap-2">
                     <div>
                         <h2 class="text-sm font-bold text-primary-dark">Verifikasi GPS &amp; Geofencing</h2>

@@ -1,5 +1,5 @@
 <div x-show="activeTab === 'penalties'" class="space-y-4">
-    <form method="GET" action="{{ route('admin.penalties.index') }}" class="rounded-2xl bg-surface p-4 shadow-card border border-border grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+    <form method="GET" action="{{ route('admin.penalties.index') }}" class="rounded-2xl bg-surface p-4 border border-border grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
         <input type="hidden" name="tab" value="penalties">
         <input
             type="month"
@@ -45,7 +45,7 @@
         </button>
     </form>
 
-    <div class="rounded-2xl bg-surface shadow-card border border-border overflow-hidden">
+    <div class="rounded-2xl bg-surface border border-border overflow-hidden">
         @if ($penalties->isEmpty())
             <div class="p-10 text-center space-y-1.5">
                 <p class="text-sm font-bold text-primary-dark">Belum ada catatan denda pada bulan dan filter ini.</p>
@@ -54,7 +54,7 @@
         @else
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-xs">
-                    <thead class="bg-surface-muted text-[11px] uppercase tracking-wider text-ink-muted">
+                    <thead class="bg-surface-muted text-xs font-semibold text-ink-muted">
                         <tr>
                             <th class="px-5 py-3.5 font-bold">Karyawan</th>
                             <th class="px-4 py-3.5 font-bold">Tanggal</th>

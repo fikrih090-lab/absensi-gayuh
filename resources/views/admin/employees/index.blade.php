@@ -38,7 +38,7 @@
         @keydown.escape.window="createModal = false; editModal = false"
         class="space-y-6"
     >
-        <div class="rounded-2xl bg-surface p-4 sm:p-5 shadow-card border border-border flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="rounded-2xl bg-surface p-4 sm:p-5 border border-border flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <form method="GET" action="{{ route('admin.employees.index') }}" class="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
                 <input
                     type="search"
@@ -93,10 +93,10 @@
             </div>
         @endif
 
-        <div class="rounded-2xl bg-surface shadow-card border border-border overflow-hidden">
+        <div class="rounded-2xl bg-surface border border-border overflow-hidden">
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-sm">
-                    <thead class="bg-surface-muted text-[11px] uppercase tracking-wider text-ink-muted">
+                    <thead class="bg-surface-muted text-xs font-semibold text-ink-muted">
                         <tr>
                             <th class="px-5 py-3.5 font-bold">Karyawan &amp; NIK</th>
                             <th class="px-4 py-3.5 font-bold">No. Telepon &amp; Gaji</th>
@@ -233,7 +233,7 @@
         <div x-show="createModal" x-cloak role="dialog" aria-modal="true" aria-labelledby="create-emp-title" class="fixed inset-0 z-50 flex items-center justify-center bg-primary-dark/60 p-4" @click.self="createModal = false">
             <div class="w-full max-w-lg rounded-2xl bg-surface p-6 shadow-float border border-border max-h-[90vh] overflow-y-auto">
                 <h3 id="create-emp-title" class="text-base font-bold text-primary-dark">Tambah Karyawan Baru</h3>
-                <form method="POST" action="{{ route('admin.employees.store') }}" class="mt-4 space-y-3.5 text-xs">
+                <form method="POST" action="{{ route('admin.employees.store') }}" x-data="{ submitting: false }" @submit="submitting = true" class="mt-4 space-y-3.5 text-xs">
                     @csrf
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
@@ -304,7 +304,9 @@
                     </div>
                     <div class="flex justify-end gap-2 pt-3">
                         <button type="button" @click="createModal = false" class="min-h-[44px] rounded-xl bg-surface-muted px-4 py-2.5 font-bold text-ink-muted cursor-pointer">Batal</button>
-                        <button type="submit" class="min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-5 py-2.5 font-bold text-white cursor-pointer">Simpan Karyawan</button>
+                        <button type="submit" :disabled="submitting" class="min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-60 px-5 py-2.5 font-bold text-white cursor-pointer">
+                            <span x-text="submitting ? 'Menyimpan...' : 'Simpan Karyawan'">Simpan Karyawan</span>
+                        </button>
                     </div>
                 </form>
             </div>
@@ -313,7 +315,7 @@
         <div x-show="editModal" x-cloak role="dialog" aria-modal="true" aria-labelledby="edit-emp-title" class="fixed inset-0 z-50 flex items-center justify-center bg-primary-dark/60 p-4" @click.self="editModal = false">
             <div class="w-full max-w-lg rounded-2xl bg-surface p-6 shadow-float border border-border max-h-[90vh] overflow-y-auto">
                 <h3 id="edit-emp-title" class="text-base font-bold text-primary-dark">Edit Data Karyawan</h3>
-                <form method="POST" :action="editAction" class="mt-4 space-y-3.5 text-xs">
+                <form method="POST" :action="editAction" x-data="{ submitting: false }" @submit="submitting = true" class="mt-4 space-y-3.5 text-xs">
                     @csrf
                     @method('PUT')
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -385,7 +387,9 @@
                     </div>
                     <div class="flex justify-end gap-2 pt-3">
                         <button type="button" @click="editModal = false" class="min-h-[44px] rounded-xl bg-surface-muted px-4 py-2.5 font-bold text-ink-muted cursor-pointer">Batal</button>
-                        <button type="submit" class="min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-5 py-2.5 font-bold text-white cursor-pointer">Simpan Perubahan</button>
+                        <button type="submit" :disabled="submitting" class="min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-60 px-5 py-2.5 font-bold text-white cursor-pointer">
+                            <span x-text="submitting ? 'Menyimpan...' : 'Simpan Perubahan'">Simpan Perubahan</span>
+                        </button>
                     </div>
                 </form>
             </div>

@@ -184,7 +184,7 @@ class EmployeeProfileFieldsAndDarkModeTest extends TestCase
             ->assertOk()
             ->assertSee('absensi_theme', false)
             ->assertSee('$store.theme.toggle()', false)
-            ->assertSee('dark:bg-[#1B2234]', false);
+            ->assertSee('bg-surface-brand', false);
 
         $this->actingAs($hrd)
             ->get(route('admin.dashboard'))

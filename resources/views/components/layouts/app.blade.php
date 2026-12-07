@@ -191,7 +191,6 @@ $navItems = [
                         x-data="serverClock({{ $serverTimestampMs }})"
                         class="inline-flex items-center gap-1.5 rounded-xl bg-surface-muted border border-border px-2.5 sm:px-3 py-2 text-xs font-semibold text-primary-dark tabular-nums"
                         title="Waktu Server WIB (Asia/Jakarta)">
-                        <span class="h-2 w-2 rounded-full bg-success" aria-hidden="true"></span>
                         <span x-text="formattedTime">{{ now()->format('H:i:s') }}</span>
                         <span class="hidden sm:inline text-[11px] font-semibold text-ink-muted">WIB</span>
                     </div>

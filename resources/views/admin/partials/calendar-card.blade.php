@@ -15,7 +15,7 @@
             type="button"
             @click="mode = 'daily'"
             :class="mode === 'daily' ? 'bg-accent text-primary-dark' : 'text-ink-muted hover:text-primary-dark'"
-            class="min-h-[40px] rounded-lg py-2 transition cursor-pointer"
+            class="min-h-[44px] rounded-lg py-2 transition cursor-pointer"
         >
             Harian
         </button>
@@ -23,7 +23,7 @@
             type="button"
             @click="mode = 'summary'"
             :class="mode === 'summary' ? 'bg-accent text-primary-dark' : 'text-ink-muted hover:text-primary-dark'"
-            class="min-h-[40px] rounded-lg py-2 transition cursor-pointer"
+            class="min-h-[44px] rounded-lg py-2 transition cursor-pointer"
         >
             Ringkasan
         </button>
@@ -41,7 +41,7 @@
 
         <div class="grid grid-cols-7 gap-1 text-center text-xs font-semibold tabular-nums">
             @for ($blank = 0; $blank < $leadingBlankDays; $blank++)
-                <span class="h-9" aria-hidden="true"></span>
+                <span class="min-h-[44px]" aria-hidden="true"></span>
             @endfor
 
             @for ($day = 1; $day <= $daysInMonth; $day++)
@@ -54,7 +54,7 @@
                     href="{{ route('admin.dashboard', ['date' => $dayDate]) }}"
                     aria-label="Lihat kehadiran tanggal {{ $day }} {{ $today->translatedFormat('F Y') }}"
                     @class([
-                        'flex h-9 w-9 mx-auto items-center justify-center rounded-full transition',
+                        'flex min-h-[44px] w-full items-center justify-center rounded-xl transition',
                         'bg-accent text-primary-dark font-bold' => $isSelected,
                         'ring-2 ring-accent text-white font-bold' => $isToday && ! $isSelected,
                         'text-white hover:bg-white/15' => ! $isToday && ! $isSelected,
@@ -72,12 +72,12 @@
             <span class="font-bold text-white tabular-nums">{{ $stats['total_employees'] }}</span>
         </div>
         <div class="flex items-center justify-between rounded-xl bg-white/12 px-3.5 py-3">
-            <span class="text-white/90">Izin Menunggu Approval</span>
-            <span class="font-bold text-accent tabular-nums">{{ $stats['pending_leaves'] }}</span>
+            <span class="text-white/90">Izin Menunggu Persetujuan</span>
+            <span class="rounded-md bg-accent px-2 py-0.5 font-bold text-primary-dark tabular-nums">{{ $stats['pending_leaves'] }}</span>
         </div>
         <div class="flex items-center justify-between rounded-xl bg-white/12 px-3.5 py-3">
             <span class="text-white/90">Anomali Perangkat (7 Hari)</span>
-            <span class="font-bold text-accent tabular-nums">{{ $stats['flagged'] }}</span>
+            <span class="rounded-md bg-accent px-2 py-0.5 font-bold text-primary-dark tabular-nums">{{ $stats['flagged'] }}</span>
         </div>
     </div>
 </div>

@@ -16,8 +16,10 @@
     --color-surface: #FFFFFF;
     --color-surface-muted: #F4F5F8;
     --color-surface-subtle: #FAFBFD;
+    --color-surface-brand: #F2F4F9;
     --color-border: #E2E6EE;
     --color-border-strong: #C9D0DE;
+    --color-border-control: #7E88A0;
 
     --color-primary: #4A5578;
     --color-primary-hover: #3B4566;
@@ -28,6 +30,9 @@
     --color-accent-hover: #EC9B7A;
     --color-accent-strong: #A84422;
     --color-accent-soft: #FDF0EA;
+
+    --color-chart-primary: #4A5578;
+    --color-chart-accent: #C95B34;
 
     --color-ink: #252C42;
     --color-ink-muted: #525C73;
@@ -41,7 +46,6 @@
     --color-danger: #B42323;
     --color-danger-soft: #FDECEC;
 
-    --shadow-card: 0 1px 4px rgba(45, 54, 82, 0.05);
     --shadow-float: 0 12px 32px -12px rgba(45, 54, 82, 0.16);
 }
 
@@ -87,8 +91,10 @@
         --color-surface: #161D2E;
         --color-surface-muted: #1F283D;
         --color-surface-subtle: #1A2235;
+        --color-surface-brand: #1B2234;
         --color-border: #2B3650;
         --color-border-strong: #3B496B;
+        --color-border-control: #7685A8;
 
         --color-primary: #3B486B;
         --color-primary-hover: #4B5A84;
@@ -99,6 +105,9 @@
         --color-accent-hover: #F8C3AC;
         --color-accent-strong: #F5B195;
         --color-accent-soft: #342322;
+
+        --color-chart-primary: #7C91C4;
+        --color-chart-accent: #F5B195;
 
         --color-ink: #EDF1FA;
         --color-ink-muted: #A4B0C8;
@@ -112,9 +121,14 @@
         --color-danger: #FCA5A5;
         --color-danger-soft: #36191E;
 
-        --shadow-card: 0 1px 4px rgba(0, 0, 0, 0.35);
         --shadow-float: 0 16px 36px -10px rgba(0, 0, 0, 0.55);
     }
+}
+
+/* Enforce WCAG 1.4.11 (>= 3:1) non-text boundary contrast on interactive form controls. */
+:is(input:not([type='hidden']), select, textarea).border-border:not(:focus),
+:is(input[type='checkbox'], input[type='radio']).border-border-strong:not(:focus) {
+    border-color: var(--color-border-control);
 }
 
 /* Dark mode contrast guards for semantic utility combinations. */
@@ -122,6 +136,10 @@
 .dark .hover\:text-primary-dark:hover,
 .dark .file\:text-primary-dark::file-selector-button {
     color: #F1F5FD;
+}
+
+.dark .text-primary-dark\/80 {
+    color: rgba(241, 245, 253, 0.88);
 }
 
 .dark .bg-accent,

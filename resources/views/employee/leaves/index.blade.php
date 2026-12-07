@@ -78,7 +78,7 @@
                             return this.canRequestCuti && this.type === 'cuti' && this.totalDays > this.remainingDays;
                         }
                     }"
-                    class="rounded-2xl bg-surface p-5 sm:p-6 shadow-card border border-border">
+                    class="rounded-2xl bg-surface p-5 sm:p-6 border border-border">
                     <h2 class="text-base font-bold text-primary-dark">{{ $canRequestCuti ? 'Ajukan Cuti, Sakit, atau Izin' : 'Ajukan Sakit atau Izin' }}</h2>
                     <p class="text-xs text-ink-muted mt-0.5">Jumlah hari dihitung otomatis dari rentang tanggal. Lampiran opsional (PDF, JPG, PNG maks. 2 MB).</p>
 
@@ -177,7 +177,7 @@
             </div>
 
             <div class="lg:col-span-7">
-                <div class="rounded-2xl bg-surface p-5 sm:p-6 shadow-card border border-border">
+                <div class="rounded-2xl bg-surface p-5 sm:p-6 border border-border">
                     <div class="flex items-center justify-between gap-3 mb-5">
                         <div>
                             <h2 class="text-base font-bold text-primary-dark">Riwayat &amp; Status Pengajuan</h2>

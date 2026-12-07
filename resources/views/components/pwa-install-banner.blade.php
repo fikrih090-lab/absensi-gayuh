@@ -2,7 +2,6 @@
     x-data="pwaInstall()"
     @open-pwa-install.window="triggerInstall()"
     @keydown.escape.window="iosGuideOpen = false">
-    {{-- Offline status bar --}}
     <div
         x-show="isOffline"
         x-cloak
@@ -12,7 +11,6 @@
         <span>Koneksi internet terputus. Absensi memerlukan jaringan aktif.</span>
     </div>
 
-    {{-- Floating Install App Banner (Android Chrome/Edge & iOS Safari) --}}
     <div
         x-show="showBanner"
         x-cloak
@@ -31,8 +29,8 @@
             <button
                 type="button"
                 @click="dismiss()"
-                aria-label="Tutup ajakan install aplikasi"
-                class="flex h-9 w-9 items-center justify-center rounded-lg text-white/80 hover:bg-white/10 hover:text-white transition shrink-0 cursor-pointer">
+                aria-label="Tutup ajakan pasang aplikasi"
+                class="flex h-11 w-11 items-center justify-center rounded-xl text-white/85 hover:bg-white/10 hover:text-white transition shrink-0 cursor-pointer">
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                     <path d="M18 6 6 18M6 6l12 12" />
                 </svg>
@@ -55,7 +53,6 @@
         </div>
     </div>
 
-    {{-- iOS Safari Add to Home Screen Guide Modal --}}
     <div
         x-show="iosGuideOpen"
         x-cloak

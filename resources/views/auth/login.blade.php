@@ -6,8 +6,7 @@
         </div>
 
         <div class="w-full max-w-[960px] rounded-3xl bg-surface shadow-float border border-border overflow-hidden grid grid-cols-1 lg:grid-cols-12">
-            {{-- Left Brand & Context Panel (shares Dashboard Slate Navy & Warm Peach palette) --}}
-            <div class="lg:col-span-5 bg-[#F2F4F9] dark:bg-[#1B2234] px-6 py-7 sm:px-9 sm:py-10 flex flex-col justify-start">
+            <div class="lg:col-span-5 bg-surface-brand px-6 py-7 sm:px-9 sm:py-10 flex flex-col justify-start">
                 <div>
                     <div class="flex justify-center">
                         <a href="{{ route('home') }}" class="inline-flex items-center gap-2.5 min-h-[44px]">
@@ -46,15 +45,13 @@
                 </div>
             </div>
 
-            {{-- Right Login Form Panel --}}
             <div class="lg:col-span-7 bg-surface px-6 py-7 sm:px-12 sm:py-10 flex flex-col justify-between">
                 <div class="flex items-center justify-between lg:justify-end gap-2.5 sm:gap-3 text-xs">
                     <span class="font-medium text-ink-muted">Waktu Server (WIB)</span>
                     <div class="flex items-center gap-2">
                         <div
                             x-data="serverClock({{ $serverTimestampMs }})"
-                            class="inline-flex items-center gap-2 rounded-xl bg-primary-soft px-3.5 py-2 font-bold text-primary-dark tabular-nums">
-                            <span class="h-2 w-2 rounded-full bg-success" aria-hidden="true"></span>
+                            class="inline-flex items-center gap-1.5 rounded-xl bg-primary-soft px-3.5 py-2 font-bold text-primary-dark tabular-nums">
                             <span x-text="formattedTime">{{ now()->format('H:i:s') }}</span>
                             <span class="text-[11px] font-semibold text-primary-dark">WIB</span>
                         </div>
@@ -162,7 +159,7 @@
                 </div>
 
                 <div class="text-center text-xs text-ink-muted">
-                    Kendala akses akun? Hubungi <span class="font-bold text-primary-dark">Tim HRD atau Team NOC</span>
+                    Kendala akses akun? Hubungi <span class="font-bold text-primary-dark">Tim HRD atau Tim NOC</span>
                 </div>
             </div>
         </div>

@@ -20,7 +20,7 @@
         }"
         @keydown.escape.window="createModal = false; editModal = false"
         class="space-y-6">
-        <div class="rounded-2xl bg-surface p-5 shadow-card border border-border flex flex-wrap items-center justify-between gap-4">
+        <div class="rounded-2xl bg-surface p-5 border border-border flex flex-wrap items-center justify-between gap-4">
             <div>
                 <h2 class="text-base font-bold text-primary-dark">Daftar Titik Lokasi &amp; Radius Geofencing</h2>
                 <p class="text-xs text-ink-muted mt-0.5">Koordinat ini menjadi acuan validasi jarak Haversine saat karyawan absen.</p>
@@ -42,7 +42,7 @@
         <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
             @foreach ($offices as $office)
             @php $deleteOfficePrompt = "Hapus lokasi {$office->name}?"; @endphp
-            <div class="rounded-2xl bg-surface p-5 shadow-card border border-border flex flex-col justify-between gap-4">
+            <div class="rounded-2xl bg-surface p-5 border border-border flex flex-col justify-between gap-4">
                 <div class="space-y-2">
                     <div class="flex items-start justify-between gap-2">
                         <div>

@@ -20,7 +20,7 @@
         @keydown.escape.window="createModal = false; editModal = false"
         class="space-y-6"
     >
-        <div class="rounded-2xl bg-surface p-5 shadow-card border border-border flex flex-wrap items-center justify-between gap-4">
+        <div class="rounded-2xl bg-surface p-5 border border-border flex flex-wrap items-center justify-between gap-4">
             <div>
                 <h2 class="text-base font-bold text-primary-dark">Pengaturan Shift &amp; Toleransi Keterlambatan</h2>
                 <p class="text-xs text-ink-muted mt-0.5">Aktifkan opsi Lintas Hari untuk shift malam (contoh: 22:00 sampai 06:00).</p>
@@ -41,7 +41,7 @@
         @endif
 
         @if ($dynamicShifts->isNotEmpty())
-            <section class="rounded-2xl bg-surface p-5 sm:p-6 shadow-card border border-border space-y-4">
+            <section class="rounded-2xl bg-surface p-5 sm:p-6 border border-border space-y-4">
                 <div class="flex flex-wrap items-start justify-between gap-3">
                     <div>
                         <div class="flex flex-wrap items-center gap-2">
@@ -154,7 +154,7 @@
                     $deleteShiftPrompt = "Hapus shift {$shift->name}?";
                     $isDynamicShiftItem = in_array($shift->id, $dynamicShiftIds ?? [], true);
                 @endphp
-                <div class="rounded-2xl bg-surface p-5 shadow-card border border-border flex flex-col justify-between gap-4">
+                <div class="rounded-2xl bg-surface p-5 border border-border flex flex-col justify-between gap-4">
                     <div class="space-y-2.5">
                         <div class="flex items-center justify-between gap-2">
                             <h3 class="text-base font-bold text-primary-dark">{{ $shift->name }}</h3>
@@ -202,9 +202,16 @@
                     </div>
                 </div>
             @empty
-                <div class="sm:col-span-2 lg:col-span-4 rounded-2xl bg-surface p-10 text-center shadow-card border border-border">
+                <div class="sm:col-span-2 lg:col-span-4 rounded-2xl bg-surface p-10 text-center border border-border space-y-3">
                     <p class="text-sm font-semibold text-primary-dark">Belum ada master shift terdaftar.</p>
-                    <p class="text-xs text-ink-muted mt-1">Tambahkan jadwal shift kerja untuk mengatur jam masuk dan batas toleransi keterlambatan.</p>
+                    <p class="text-xs text-ink-muted">Tambahkan jadwal shift kerja untuk mengatur jam masuk dan batas toleransi keterlambatan.</p>
+                    <button
+                        type="button"
+                        @click="createModal = true"
+                        class="inline-flex items-center justify-center min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2 text-xs font-bold text-white transition cursor-pointer"
+                    >
+                        + Tambah Shift Pertama
+                    </button>
                 </div>
             @endforelse
         </div>

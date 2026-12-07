@@ -106,8 +106,7 @@ class AttendancePhotoService
         $directory = sprintf('absensi/%s/%s', $moment->format('Y'), $moment->format('m'));
         $uuid = Str::uuid()->toString();
 
-        // Convert PNG or HEIC/HEIF to lightweight JPEG when supported for cross-browser compatibility,
-        // falling back seamlessly to original validated file when conversion is unavailable.
+        // Convert PNG/HEIC to JPEG when supported; keep the validated original otherwise.
         if ($detected['mime'] === 'image/png') {
             $convertedJpeg = $this->tryConvertPngToJpeg($realPath);
             if ($convertedJpeg !== null) {

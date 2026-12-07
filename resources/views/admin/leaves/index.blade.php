@@ -19,29 +19,29 @@
         class="space-y-6"
     >
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
-                <p class="text-xs font-semibold text-ink-muted">Menunggu Approval</p>
+            <div class="rounded-2xl bg-surface p-4 border border-border">
+                <p class="text-xs font-semibold text-ink-muted">Menunggu Persetujuan</p>
                 <p class="mt-1.5 text-2xl font-bold text-warning tabular-nums">{{ $counts['pending'] }}</p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Disetujui</p>
                 <p class="mt-1.5 text-2xl font-bold text-success tabular-nums">{{ $counts['approved'] }}</p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Ditolak</p>
                 <p class="mt-1.5 text-2xl font-bold text-danger tabular-nums">{{ $counts['rejected'] }}</p>
             </div>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="inline-flex rounded-xl bg-surface p-1 shadow-card border border-border text-xs font-bold gap-1">
+            <div class="inline-flex rounded-xl bg-surface p-1 border border-border text-xs font-bold gap-1">
                 <button
                     type="button"
                     @click="activeTab = 'requests'"
                     :class="activeTab === 'requests' ? 'bg-primary text-white' : 'text-ink-muted hover:text-primary-dark'"
                     class="min-h-[44px] rounded-lg px-4 py-2 transition cursor-pointer"
                 >
-                    Approval Pengajuan ({{ $counts['pending'] }} Menunggu)
+                    Persetujuan Pengajuan ({{ $counts['pending'] }} Menunggu)
                 </button>
                 <button
                     type="button"
@@ -61,7 +61,7 @@
         @endif
 
         <div x-show="activeTab === 'requests'" class="space-y-4">
-            <form method="GET" action="{{ route('admin.leaves.index') }}" class="rounded-2xl bg-surface p-4 shadow-card border border-border grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <form method="GET" action="{{ route('admin.leaves.index') }}" class="rounded-2xl bg-surface p-4 border border-border grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <input type="hidden" name="tab" value="requests">
                 <input
                     type="search"
@@ -99,11 +99,19 @@
                 </button>
             </form>
 
-            <div class="rounded-2xl bg-surface shadow-card border border-border overflow-hidden">
+            <div class="rounded-2xl bg-surface border border-border overflow-hidden">
                 @if ($leaveRequests->isEmpty())
-                    <div class="p-10 text-center space-y-1.5">
+                    <div class="p-10 text-center space-y-2.5">
                         <p class="text-sm font-bold text-primary-dark">Tidak ada pengajuan cuti atau izin yang cocok.</p>
                         <p class="text-xs text-ink-muted">Ubah filter status atau jenis untuk melihat seluruh riwayat pengajuan.</p>
+                        @if ($search !== '' || $statusFilter !== 'all' || $typeFilter !== 'all')
+                            <a
+                                href="{{ route('admin.leaves.index', ['tab' => 'requests']) }}"
+                                class="inline-flex items-center justify-center min-h-[44px] rounded-xl bg-primary-soft hover:bg-primary hover:text-white px-4 py-2 text-xs font-bold text-primary-dark transition"
+                            >
+                                Reset Filter
+                            </a>
+                        @endif
                     </div>
                 @else
                     <div class="divide-y divide-border">
@@ -147,23 +155,25 @@
                                 </div>
 
                                 @if ($leave->status === \App\Enums\LeaveStatus::Pending)
-                                    <div class="flex items-center gap-2 shrink-0">
-                                        <form method="POST" action="{{ route('admin.leaves.approve', $leave) }}">
+                                    <div class="flex items-center gap-2 shrink-0" x-data="{ busy: false }">
+                                        <form method="POST" action="{{ route('admin.leaves.approve', $leave) }}" @submit="busy = true">
                                             @csrf
                                             <button
                                                 type="submit"
-                                                class="min-h-[44px] rounded-xl bg-success hover:opacity-90 px-4 py-2 text-xs font-bold text-white transition cursor-pointer"
+                                                :disabled="busy"
+                                                class="min-h-[44px] rounded-xl bg-success hover:opacity-90 disabled:opacity-60 px-4 py-2 text-xs font-bold text-white transition cursor-pointer"
                                             >
-                                                Setujui
+                                                <span x-text="busy ? 'Memproses...' : 'Setujui'">Setujui</span>
                                             </button>
                                         </form>
-                                        <form method="POST" action="{{ route('admin.leaves.reject', $leave) }}">
+                                        <form method="POST" action="{{ route('admin.leaves.reject', $leave) }}" @submit="busy = true">
                                             @csrf
                                             <button
                                                 type="submit"
-                                                class="min-h-[44px] rounded-xl bg-danger-soft hover:bg-danger hover:text-white px-4 py-2 text-xs font-bold text-danger transition cursor-pointer"
+                                                :disabled="busy"
+                                                class="min-h-[44px] rounded-xl bg-danger-soft hover:bg-danger hover:text-white disabled:opacity-60 px-4 py-2 text-xs font-bold text-danger transition cursor-pointer"
                                             >
-                                                Tolak
+                                                <span x-text="busy ? 'Memproses...' : 'Tolak'">Tolak</span>
                                             </button>
                                         </form>
                                     </div>
@@ -182,7 +192,7 @@
         </div>
 
         <div x-show="activeTab === 'balances'" x-cloak class="space-y-4">
-            <div class="rounded-2xl bg-surface p-5 shadow-card border border-border flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <div class="rounded-2xl bg-surface p-5 border border-border flex flex-col lg:flex-row lg:items-end justify-between gap-4">
                 <div>
                     <h2 class="text-base font-bold text-primary-dark">Kuota Cuti Tahunan Karyawan ({{ $balanceYear }})</h2>
                     <p class="text-xs text-ink-muted mt-0.5">Generate kuota cuti otomatis untuk semua karyawan tetap aktif (tidak termasuk Magang/PKL) atau ubah jatah per karyawan.</p>
@@ -233,10 +243,10 @@
                 </div>
             </div>
 
-            <div class="rounded-2xl bg-surface shadow-card border border-border overflow-hidden">
+            <div class="rounded-2xl bg-surface border border-border overflow-hidden">
                 <div class="overflow-x-auto">
                     <table class="w-full text-left text-xs">
-                        <thead class="bg-surface-muted text-[11px] uppercase tracking-wider text-ink-muted">
+                        <thead class="bg-surface-muted text-xs font-semibold text-ink-muted">
                             <tr>
                                 <th class="px-5 py-3.5 font-bold">Karyawan</th>
                                 <th class="px-4 py-3.5 font-bold">Divisi</th>

@@ -77,26 +77,26 @@
                 <p class="text-xs font-semibold text-white/80">Total Denda Aktif ({{ $selectedMonth->translatedFormat('M Y') }})</p>
                 <p class="mt-1.5 text-2xl sm:text-3xl font-bold text-accent tabular-nums">{{ $stats['formatted_active_amount'] }}</p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Potong Cuti</p>
                 <p class="mt-1.5 text-2xl font-bold text-accent-strong tabular-nums">{{ $stats['active_leave_deduction_days'] }} <span class="text-xs font-medium text-ink-muted">hari</span></p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Kasus Aktif</p>
                 <p class="mt-1.5 text-2xl font-bold text-danger tabular-nums">{{ $stats['active_count'] }}</p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Dibebaskan</p>
                 <p class="mt-1.5 text-2xl font-bold text-success tabular-nums">{{ $stats['waived_count'] }}</p>
             </div>
-            <div class="rounded-2xl bg-surface p-4 shadow-card border border-border">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Aturan Aktif</p>
                 <p class="mt-1.5 text-2xl font-bold text-primary-dark tabular-nums">{{ $stats['active_rules_count'] }}</p>
             </div>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="inline-flex rounded-xl bg-surface p-1 shadow-card border border-border text-xs font-bold gap-1">
+            <div class="inline-flex rounded-xl bg-surface p-1 border border-border text-xs font-bold gap-1">
                 <button
                     type="button"
                     @click="activeTab = 'penalties'"
