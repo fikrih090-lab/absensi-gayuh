@@ -35,4 +35,13 @@ return [
         ],
     ],
 
+    'telegram' => [
+        'enabled' => filter_var(env('TELEGRAM_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+        'bot_token' => env('TELEGRAM_BOT_TOKEN'),
+        'chat_id' => env('TELEGRAM_CHAT_ID'),
+        'thread_id' => env('TELEGRAM_THREAD_ID'),
+        'timeout' => (int) env('TELEGRAM_TIMEOUT', 5),
+        'use_queue' => filter_var(env('TELEGRAM_USE_QUEUE', false), FILTER_VALIDATE_BOOLEAN),
+    ],
+
 ];

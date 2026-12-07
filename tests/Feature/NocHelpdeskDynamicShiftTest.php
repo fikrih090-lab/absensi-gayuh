@@ -274,17 +274,14 @@ class NocHelpdeskDynamicShiftTest extends TestCase
             'default_office_id' => $office->id,
         ]);
 
-        // At 13:30 WIB (handover window between Pagi 07:00-15:00 and Siang 14:00-22:00):
-        Carbon::setTestNow(Carbon::create(2026, 12, 1, 13, 30, 0, 'Asia/Jakarta'));
+        $helpdeskC = User::factory()->create([
+            'employee_code' => 'HLP-004',
+            'division' => 'Helpdesk',
+            'default_office_id' => $office->id,
+        ]);
 
-        // Malam (22:00 start) is far outside reasonable window (> 2h early) -> 422
-        $this->actingAs($helpdeskA)->postJson(route('employee.attendance.clock-in'), [
-            'latitude' => -6.18648600,
-            'longitude' => 106.82299500,
-            'accuracy' => 10.0,
-            'shift_id' => $malam->id,
-            'photo' => $this->createRealWebpUpload('bad-malam.webp'),
-        ])->assertUnprocessable()->assertJsonValidationErrors('shift_id');
+        // At 13:30 WIB: Helpdesk users can freely choose Pagi, Siang, or Malam, while Reguler stays rejected
+        Carbon::setTestNow(Carbon::create(2026, 12, 1, 13, 30, 0, 'Asia/Jakarta'));
 
         // Reguler is not an operational rotational shift for Helpdesk -> 422
         $this->actingAs($helpdeskA)->postJson(route('employee.attendance.clock-in'), [
@@ -294,6 +291,19 @@ class NocHelpdeskDynamicShiftTest extends TestCase
             'shift_id' => $reguler->id,
             'photo' => $this->createRealWebpUpload('bad-reguler.webp'),
         ])->assertUnprocessable()->assertJsonValidationErrors('shift_id');
+
+        // Explicitly picking Malam is allowed freely for Helpdesk (work_date = today, on time before 22:00)
+        $this->actingAs($helpdeskC)->postJson(route('employee.attendance.clock-in'), [
+            'latitude' => -6.18648600,
+            'longitude' => 106.82299500,
+            'accuracy' => 10.0,
+            'shift_id' => $malam->id,
+            'photo' => $this->createRealWebpUpload('ok-malam.webp'),
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.work_date', '2026-12-01')
+            ->assertJsonPath('data.shift_id', $malam->id)
+            ->assertJsonPath('data.late_minutes', 0);
 
         // Explicitly picking Siang at 13:30 succeeds (within 2h early window, on time)
         $this->actingAs($helpdeskA)->postJson(route('employee.attendance.clock-in'), [

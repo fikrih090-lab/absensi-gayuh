@@ -30,10 +30,16 @@ class AttendanceService
 
     public const string ANTI_FRAUD_REASON = 'Indikasi titip absen (perangkat sama)';
 
+    /**
+     * @var Collection<int, Shift>|null
+     */
+    private ?Collection $cachedRotationalShifts = null;
+
     public function __construct(
         private readonly GeofenceService $geofenceService,
         private readonly AttendancePhotoService $photoService,
         private readonly PenaltyService $penaltyService,
+        private readonly TelegramNotificationService $telegramNotificationService,
     ) {}
 
     /**
@@ -49,7 +55,7 @@ class AttendanceService
         $moment = CarbonImmutable::instance($now ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
 
         if ($user->hasDynamicShiftRotation()) {
-            return $this->resolveDynamicShiftContext($moment, $requestedShiftId);
+            return $this->resolveDynamicShiftContext($user, $moment, $requestedShiftId);
         }
 
         $yesterdayDate = $moment->subDay()->toDateString();
@@ -111,12 +117,16 @@ class AttendanceService
     }
 
     /**
-     * Fetch the 3 operational rotational shifts (Pagi, Siang, Malam) for NOC and Helpdesk.
+     * Fetch the 3 operational rotational shifts (Pagi, Siang, Malam) for NOC, Admin, and Helpdesk.
      *
      * @return Collection<int, Shift>
      */
     public function resolveDynamicRotationalShifts(): Collection
     {
+        if ($this->cachedRotationalShifts !== null) {
+            return $this->cachedRotationalShifts;
+        }
+
         $allShifts = Shift::query()
             ->orderBy('start_time')
             ->orderBy('id')
@@ -127,18 +137,19 @@ class AttendanceService
             ->values();
 
         if ($namedRotational->isNotEmpty()) {
-            return $namedRotational;
+            return $this->cachedRotationalShifts = $namedRotational;
         }
 
         $nonRegular = $allShifts
             ->filter(fn (Shift $shift): bool => strtolower(trim((string) $shift->name)) !== 'reguler')
             ->values();
 
-        return $nonRegular->isNotEmpty() ? $nonRegular : $allShifts->values();
+        return $this->cachedRotationalShifts = ($nonRegular->isNotEmpty() ? $nonRegular : $allShifts->values());
     }
 
     /**
-     * Build UI-ready rotational shift options along with automatic recommendation and time-window status.
+     * Build UI-ready rotational shift options along with automatic recommendation.
+     * All rotational shifts (Pagi, Siang, Malam) remain freely selectable for NOC, Admin, and Helpdesk.
      *
      * @return array<int, array{
      *     id: int,
@@ -164,11 +175,16 @@ class AttendanceService
         $candidates = $this->buildDynamicShiftCandidates($rotationalShifts, $moment);
 
         if ($recommendedShiftId === null) {
-            try {
-                $recommendedShiftId = $this->resolveDynamicShiftContext($moment)['shift']->id;
-            } catch (ValidationException) {
-                $recommendedShiftId = null;
-            }
+            $inWindowCandidates = $candidates->filter(fn (array $candidate): bool => $candidate['is_within_window']);
+            $pool = $inWindowCandidates->isNotEmpty() ? $inWindowCandidates : $candidates;
+            $recommended = $pool
+                ->sortBy([
+                    ['distance_to_start_seconds', 'asc'],
+                    ['is_started', 'desc'],
+                    ['start_at_timestamp', 'asc'],
+                ])
+                ->first();
+            $recommendedShiftId = $recommended['shift']->id ?? null;
         }
 
         return $rotationalShifts->map(function (Shift $shift) use ($candidates, $recommendedShiftId): array {
@@ -193,7 +209,7 @@ class AttendanceService
      *
      * @throws ValidationException
      */
-    private function resolveDynamicShiftContext(CarbonImmutable $moment, ?int $requestedShiftId = null): array
+    private function resolveDynamicShiftContext(User $user, CarbonImmutable $moment, ?int $requestedShiftId = null): array
     {
         $rotationalShifts = $this->resolveDynamicRotationalShifts();
 
@@ -203,7 +219,9 @@ class AttendanceService
             ]);
         }
 
-        $candidates = $this->buildDynamicShiftCandidates($rotationalShifts, $moment);
+        $timezone = $moment->getTimezone()->getName();
+        $todayDate = $moment->toDateString();
+        $yesterdayDate = $moment->subDay()->toDateString();
 
         if ($requestedShiftId !== null) {
             /** @var Shift|null $requestedShift */
@@ -211,27 +229,28 @@ class AttendanceService
 
             if ($requestedShift === null) {
                 throw ValidationException::withMessages([
-                    'shift_id' => 'Divisi NOC dan Helpdesk hanya dapat memilih Shift Pagi, Siang, atau Malam.',
+                    'shift_id' => 'Divisi NOC, Admin, dan Helpdesk hanya dapat memilih Shift Pagi, Siang, atau Malam.',
                 ]);
             }
 
-            $matched = $candidates
-                ->filter(fn (array $candidate): bool => $candidate['shift']->id === $requestedShift->id && $candidate['is_within_window'])
-                ->sortBy('distance_to_start_seconds')
-                ->first();
+            $workDate = $todayDate;
 
-            if ($matched === null) {
-                throw ValidationException::withMessages([
-                    'shift_id' => "Waktu clock-in ({$moment->format('H:i')} WIB) berada di luar rentang wajar Shift {$requestedShift->name} ({$requestedShift->formattedTimeRange()}).",
-                ]);
+            if ($requestedShift->isOvernightShift()) {
+                $yesterdayEnd = $requestedShift->windowBoundsForWorkDate($yesterdayDate, $timezone)['end'];
+                $hasYesterdayAttendance = $user->attendances()->forDate($yesterdayDate)->exists();
+
+                if (! $hasYesterdayAttendance && $moment->lessThanOrEqualTo($yesterdayEnd)) {
+                    $workDate = $yesterdayDate;
+                }
             }
 
             return [
-                'work_date' => $matched['work_date'],
-                'shift' => $matched['shift'],
+                'work_date' => $workDate,
+                'shift' => $requestedShift,
             ];
         }
 
+        $candidates = $this->buildDynamicShiftCandidates($rotationalShifts, $moment);
         $inWindowCandidates = $candidates->filter(fn (array $candidate): bool => $candidate['is_within_window']);
         $pool = $inWindowCandidates->isNotEmpty() ? $inWindowCandidates : $candidates;
 
@@ -321,12 +340,34 @@ class AttendanceService
         return $fallbackOffice;
     }
 
+    public function resolveMinimumClockOutAt(Attendance $attendance): ?CarbonImmutable
+    {
+        $attendance->loadMissing('shift');
+
+        if ($attendance->shift === null) {
+            return null;
+        }
+
+        $timezone = config('app.timezone', 'Asia/Jakarta');
+
+        return $attendance->shift->windowBoundsForWorkDate(
+            $attendance->work_date->toDateString(),
+            $timezone
+        )['end'];
+    }
+
     public function calculateLateMinutes(Shift $shift, string $workDate, CarbonInterface $clockInAt): int
     {
         $timezone = config('app.timezone', 'Asia/Jakarta');
         $actualClockIn = CarbonImmutable::instance($clockInAt)->setTimezone($timezone);
         $shiftStartAt = CarbonImmutable::parse($workDate.' '.$shift->start_time, $timezone);
-        $toleranceDeadline = $shiftStartAt->addMinutes($shift->late_tolerance_minutes);
+
+        if ($actualClockIn->lessThanOrEqualTo($shiftStartAt)) {
+            return 0;
+        }
+
+        $toleranceMinutes = max(0, (int) $shift->late_tolerance_minutes);
+        $toleranceDeadline = $shiftStartAt->addMinutes($toleranceMinutes);
 
         if ($actualClockIn->lessThanOrEqualTo($toleranceDeadline)) {
             return 0;
@@ -374,7 +415,7 @@ class AttendanceService
         $normalizedIp = $ipAddress !== null ? trim($ipAddress) : null;
         $normalizedDevice = $userAgent !== null ? Str::limit(trim($userAgent), 512, '') : null;
 
-        $storedPhotoPath = $this->photoService->storeWebp($photo, $now);
+        $storedPhotoPath = $this->photoService->store($photo, $now);
 
         try {
             $attendance = DB::transaction(function () use (
@@ -448,6 +489,8 @@ class AttendanceService
                 Cache::forget('admin.nav.badges');
             }
 
+            $this->telegramNotificationService->dispatchAttendanceNotification($attendance, 'clock_in');
+
             return $attendance;
         } catch (UniqueConstraintViolationException) {
             $this->photoService->deleteQuietly($storedPhotoPath);
@@ -463,7 +506,7 @@ class AttendanceService
     }
 
     /**
-     * Flexible Clock-Out: allowed anytime after Clock-In with no minimum work duration or early-departure penalty.
+     * Clock-Out requires current WIB server time to have reached the saved shift end time (supporting overnight shifts).
      *
      * @throws ValidationException
      */
@@ -487,6 +530,8 @@ class AttendanceService
             ]);
         }
 
+        $this->assertMinimumClockOutTimeReached($openAttendance, $now);
+
         $office = $openAttendance->office ?? $this->resolveOfficeLocation($user);
         $geofence = $this->geofenceService->evaluate($user, $office, $latitude, $longitude);
 
@@ -496,10 +541,10 @@ class AttendanceService
             ]);
         }
 
-        $storedPhotoPath = $this->photoService->storeWebp($photo, $now);
+        $storedPhotoPath = $this->photoService->store($photo, $now);
 
         try {
-            return DB::transaction(function () use ($openAttendance, $now, $latitude, $longitude, $storedPhotoPath): Attendance {
+            $completed = DB::transaction(function () use ($openAttendance, $now, $latitude, $longitude, $storedPhotoPath): Attendance {
                 $locked = Attendance::query()->whereKey($openAttendance->id)->lockForUpdate()->firstOrFail();
 
                 if ($locked->clock_out_at !== null) {
@@ -521,13 +566,38 @@ class AttendanceService
                     'photo_out_path' => $storedPhotoPath,
                 ]);
 
-                return $locked->fresh(['office', 'shift']);
+                return $locked->fresh(['user', 'office', 'shift']);
             });
+
+            $this->telegramNotificationService->dispatchAttendanceNotification($completed, 'clock_out');
+
+            return $completed;
         } catch (Throwable $exception) {
             $this->photoService->deleteQuietly($storedPhotoPath);
 
             throw $exception;
         }
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function assertMinimumClockOutTimeReached(Attendance $attendance, CarbonImmutable $now): void
+    {
+        $minClockOutAt = $this->resolveMinimumClockOutAt($attendance);
+
+        if ($minClockOutAt === null || $now->greaterThanOrEqualTo($minClockOutAt)) {
+            return;
+        }
+
+        $shiftName = $attendance->shift?->name ?? 'kerja';
+        $scheduleLabel = $minClockOutAt->toDateString() !== $now->toDateString()
+            ? $minClockOutAt->translatedFormat('d M Y').' pukul '.$minClockOutAt->format('H:i').' WIB'
+            : 'pukul '.$minClockOutAt->format('H:i').' WIB';
+
+        throw ValidationException::withMessages([
+            'attendance' => "Belum waktunya absen pulang. Jam pulang Shift {$shiftName} adalah {$scheduleLabel}.",
+        ]);
     }
 
     /**

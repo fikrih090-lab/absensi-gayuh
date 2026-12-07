@@ -53,9 +53,25 @@ class MediaController extends Controller
             abort(404);
         }
 
-        return Storage::disk($disk)->response($path, null, [
+        $headers = [
             'Cache-Control' => 'private, max-age=3600',
             'X-Content-Type-Options' => 'nosniff',
-        ]);
+        ];
+
+        $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        $explicitContentType = match ($extension) {
+            'webp' => 'image/webp',
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'heic' => 'image/heic',
+            'heif' => 'image/heif',
+            default => null,
+        };
+
+        if ($explicitContentType !== null) {
+            $headers['Content-Type'] = $explicitContentType;
+        }
+
+        return Storage::disk($disk)->response($path, null, $headers);
     }
 }

@@ -75,8 +75,21 @@ class FlexibleClockOutAndMidnightCheckTest extends TestCase
             ])
             ->assertCreated();
 
-        // Flexible clock-out only 5 minutes after clock-in (hours before 17:00 shift end)
+        // Early clock-out before shift end (17:00) is blocked with clear Indonesian validation message
         Carbon::setTestNow(Carbon::create(2026, 12, 1, 8, 5, 0, 'Asia/Jakarta'));
+
+        $this->actingAs($employee)
+            ->postJson(route('employee.attendance.clock-out'), [
+                'latitude' => -6.18649500,
+                'longitude' => 106.82300100,
+                'accuracy' => 12.0,
+                'photo' => $this->createRealWebpUpload('early-out.webp'),
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('attendance');
+
+        // Clock-out at shift end (17:00) succeeds cleanly with no penalty
+        Carbon::setTestNow(Carbon::create(2026, 12, 1, 17, 0, 0, 'Asia/Jakarta'));
 
         $clockOutResponse = $this->actingAs($employee)
             ->postJson(route('employee.attendance.clock-out'), [
@@ -88,7 +101,7 @@ class FlexibleClockOutAndMidnightCheckTest extends TestCase
 
         $clockOutResponse
             ->assertOk()
-            ->assertJsonPath('data.work_duration', '0j 5m');
+            ->assertJsonPath('data.work_duration', '9j 0m');
 
         $attendance = Attendance::query()->firstOrFail();
         $this->assertNotNull($attendance->clock_out_at);

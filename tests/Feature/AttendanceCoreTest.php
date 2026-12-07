@@ -187,7 +187,7 @@ class AttendanceCoreTest extends TestCase
                 'latitude' => -6.18648600,
                 'longitude' => 106.82299500,
                 'accuracy' => 10.0,
-                'photo' => UploadedFile::fake()->image('gallery.jpg', 200, 200),
+                'photo' => UploadedFile::fake()->create('document.pdf', 120, 'application/pdf'),
             ])
             ->assertUnprocessable()
             ->assertJsonValidationErrors('photo');

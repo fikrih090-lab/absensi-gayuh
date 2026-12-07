@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\PenaltyController as AdminPenaltyController;
 use App\Http\Controllers\Admin\ReportController as AdminReportController;
 use App\Http\Controllers\Admin\ShiftController as AdminShiftController;
 use App\Http\Controllers\Admin\ShiftScheduleController as AdminShiftScheduleController;
+use App\Http\Controllers\Admin\TelegramSettingController as AdminTelegramSettingController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Employee\AttendanceController as EmployeeAttendanceController;
 use App\Http\Controllers\Employee\DashboardController as EmployeeDashboardController;
@@ -153,5 +154,13 @@ Route::middleware(['auth', 'active'])->group(function (): void {
             Route::get('/laporan/export/pdf', [AdminReportController::class, 'exportPdf'])
                 ->middleware('throttle:10,1')
                 ->name('reports.export.pdf');
+
+            Route::get('/telegram', [AdminTelegramSettingController::class, 'index'])->name('telegram.index');
+            Route::post('/telegram', [AdminTelegramSettingController::class, 'store'])->name('telegram.store');
+            Route::put('/telegram/{telegramGroup}', [AdminTelegramSettingController::class, 'update'])->name('telegram.update');
+            Route::post('/telegram/{telegramGroup}/test', [AdminTelegramSettingController::class, 'testSend'])
+                ->middleware('throttle:15,1')
+                ->name('telegram.test');
+            Route::delete('/telegram/{telegramGroup}', [AdminTelegramSettingController::class, 'destroy'])->name('telegram.destroy');
         });
 });

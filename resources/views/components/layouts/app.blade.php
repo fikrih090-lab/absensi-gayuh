@@ -34,6 +34,7 @@ $navItems = array_merge($navItems, [
 ['label' => 'Manajemen Cuti', 'route' => 'admin.leaves.index', 'active' => 'admin.leaves.*', 'icon' => 'check-circle', 'badge' => $pendingCount],
 ['label' => 'Denda & Pelanggaran', 'route' => 'admin.penalties.index', 'active' => 'admin.penalties.*', 'icon' => 'banknote', 'badge' => $activePenaltiesCount],
 ['label' => 'Rekap Laporan', 'route' => 'admin.reports.index', 'active' => 'admin.reports.*', 'icon' => 'file-text'],
+['label' => 'Notifikasi Telegram', 'route' => 'admin.telegram.index', 'active' => 'admin.telegram.*', 'icon' => 'send'],
 ]);
 } else {
 $navItems = [
@@ -429,6 +430,10 @@ $navItems = [
                 <a href="{{ route('admin.schedules.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
                     <x-nav-icon name="calendar" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
                     <span>Jadwal Shift Karyawan</span>
+                </a>
+                <a href="{{ route('admin.telegram.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
+                    <x-nav-icon name="send" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
+                    <span>Notifikasi Telegram Divisi</span>
                 </a>
                 <form method="POST" action="{{ route('logout') }}" class="pt-2">
                     @csrf

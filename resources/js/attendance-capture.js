@@ -19,9 +19,13 @@ function haversineDistanceMeters(lat1, lng1, lat2, lng2) {
     return Math.round(EARTH_RADIUS_METERS * c);
 }
 
-function canvasToWebpBlob(canvas, quality) {
+function canvasToBlob(canvas, mimeType, quality) {
     return new Promise((resolve) => {
-        canvas.toBlob((blob) => resolve(blob), 'image/webp', quality);
+        try {
+            canvas.toBlob((blob) => resolve(blob), mimeType, quality);
+        } catch {
+            resolve(null);
+        }
     });
 }
 
@@ -34,6 +38,8 @@ function register(Alpine) {
         isDynamicShift: Boolean(config.isDynamicShift),
         shiftOptions: Array.isArray(config.shiftOptions) ? config.shiftOptions : [],
         selectedShiftId: config.selectedShiftId ? Number(config.selectedShiftId) : null,
+        minClockOutTimestampMs: config.minClockOutTimestampMs ? Number(config.minClockOutTimestampMs) : null,
+        minClockOutLabel: config.minClockOutLabel || null,
         office: config.office,
         clockInUrl: config.clockInUrl,
         clockOutUrl: config.clockOutUrl,
@@ -58,6 +64,7 @@ function register(Alpine) {
         submitSuccess: null,
         lastPhotoPreviewUrl: null,
         lastPhotoSizeKb: null,
+        lastPhotoFormatLabel: 'WebP',
         lastResponseData: null,
 
         init() {
@@ -110,10 +117,18 @@ function register(Alpine) {
         },
 
         selectShift(option) {
-            if (!option || !option.within_window || this.mode !== 'clock_in' || this.submitting) {
+            if (!option || this.mode !== 'clock_in' || this.submitting) {
                 return;
             }
             this.selectedShiftId = Number(option.id);
+        },
+
+        get isBeforeMinClockOut() {
+            return (
+                this.mode === 'clock_out' &&
+                this.minClockOutTimestampMs !== null &&
+                this.serverMs < this.minClockOutTimestampMs
+            );
         },
 
         get locationAllowed() {
@@ -127,6 +142,7 @@ function register(Alpine) {
             return (
                 this.mode !== 'completed' &&
                 !this.submitting &&
+                !this.isBeforeMinClockOut &&
                 this.cameraStatus === 'ready' &&
                 this.gpsStatus === 'ready' &&
                 this.accuracy !== null &&
@@ -179,6 +195,8 @@ function register(Alpine) {
                 await this.$nextTick();
 
                 if (this.$refs.videoEl) {
+                    this.$refs.videoEl.setAttribute('playsinline', 'true');
+                    this.$refs.videoEl.muted = true;
                     this.$refs.videoEl.srcObject = this.stream;
                     await this.$refs.videoEl.play();
                 }
@@ -258,7 +276,7 @@ function register(Alpine) {
             );
         },
 
-        async renderWatermarkedWebp() {
+        async renderWatermarkedPhoto() {
             const video = this.$refs.videoEl;
             const canvas = this.$refs.canvasEl;
 
@@ -321,7 +339,11 @@ function register(Alpine) {
             const badgeX = width - padding - badgeW;
             ctx.fillStyle = '#F5B195';
             ctx.beginPath();
-            ctx.roundRect(badgeX, cursorY - 2, badgeW, badgeH, 6);
+            if (typeof ctx.roundRect === 'function') {
+                ctx.roundRect(badgeX, cursorY - 2, badgeW, badgeH, 6);
+            } else {
+                ctx.rect(badgeX, cursorY - 2, badgeW, badgeH);
+            }
             ctx.fill();
             ctx.fillStyle = '#2D3652';
             ctx.fillText(actionLabel, badgeX + 8, cursorY + 2);
@@ -347,20 +369,37 @@ function register(Alpine) {
             ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
             ctx.fillText(officeLabel, padding, cursorY);
 
-            let blob = await canvasToWebpBlob(canvas, 0.75);
-
-            if (!blob || blob.type !== 'image/webp') {
-                throw new Error('Browser Anda belum mendukung kompresi WebP. Gunakan Chrome, Edge, atau Safari terbaru.');
-            }
-
-            if (blob.size > TARGET_MAX_WEBP_BYTES) {
-                const compressed = await canvasToWebpBlob(canvas, 0.62);
-                if (compressed && compressed.type === 'image/webp') {
-                    blob = compressed;
+            // Prefer WebP on supporting browsers, falling back cleanly to JPEG (Safari/iOS WebKit) or PNG.
+            let blob = await canvasToBlob(canvas, 'image/webp', 0.75);
+            if (blob && blob.type === 'image/webp') {
+                if (blob.size > TARGET_MAX_WEBP_BYTES) {
+                    const compressed = await canvasToBlob(canvas, 'image/webp', 0.62);
+                    if (compressed && compressed.type === 'image/webp') {
+                        blob = compressed;
+                    }
                 }
+
+                return { blob, extension: 'webp', formatLabel: 'WebP' };
             }
 
-            return blob;
+            blob = await canvasToBlob(canvas, 'image/jpeg', 0.82);
+            if (blob && blob.type === 'image/jpeg') {
+                if (blob.size > TARGET_MAX_WEBP_BYTES) {
+                    const compressed = await canvasToBlob(canvas, 'image/jpeg', 0.68);
+                    if (compressed && compressed.type === 'image/jpeg') {
+                        blob = compressed;
+                    }
+                }
+
+                return { blob, extension: 'jpg', formatLabel: 'JPEG' };
+            }
+
+            blob = await canvasToBlob(canvas, 'image/png');
+            if (blob && blob.type === 'image/png') {
+                return { blob, extension: 'png', formatLabel: 'PNG' };
+            }
+
+            throw new Error('Gagal memproses foto dari kamera. Muat ulang halaman lalu coba kembali.');
         },
 
         async submitAttendance() {
@@ -373,19 +412,20 @@ function register(Alpine) {
             this.submitSuccess = null;
 
             try {
-                const webpBlob = await this.renderWatermarkedWebp();
+                const captured = await this.renderWatermarkedPhoto();
 
                 if (this.lastPhotoPreviewUrl) {
                     URL.revokeObjectURL(this.lastPhotoPreviewUrl);
                 }
-                this.lastPhotoPreviewUrl = URL.createObjectURL(webpBlob);
-                this.lastPhotoSizeKb = Math.round((webpBlob.size / 1024) * 10) / 10;
+                this.lastPhotoPreviewUrl = URL.createObjectURL(captured.blob);
+                this.lastPhotoSizeKb = Math.round((captured.blob.size / 1024) * 10) / 10;
+                this.lastPhotoFormatLabel = captured.formatLabel;
 
                 const formData = new FormData();
                 formData.append('latitude', String(this.latitude));
                 formData.append('longitude', String(this.longitude));
                 formData.append('accuracy', String(this.accuracy));
-                formData.append('photo', webpBlob, `selfie-${this.mode}.webp`);
+                formData.append('photo', captured.blob, `selfie-${this.mode}.${captured.extension}`);
                 if (this.mode === 'clock_in' && this.isDynamicShift && this.selectedShiftId) {
                     formData.append('shift_id', String(this.selectedShiftId));
                 }
@@ -417,6 +457,10 @@ function register(Alpine) {
 
                 if (this.mode === 'clock_in') {
                     this.mode = 'clock_out';
+                    if (payload?.data?.min_clock_out_timestamp_ms) {
+                        this.minClockOutTimestampMs = Number(payload.data.min_clock_out_timestamp_ms);
+                        this.minClockOutLabel = payload.data.min_clock_out_label || null;
+                    }
                 } else {
                     this.mode = 'completed';
                     this.stopCamera();

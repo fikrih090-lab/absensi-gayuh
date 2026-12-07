@@ -12,6 +12,8 @@
     'isDynamicShift' => (bool) ($isDynamicShift ?? false),
     'shiftOptions' => $shiftOptions ?? [],
     'selectedShiftId' => $shift?->id,
+    'minClockOutTimestampMs' => $minClockOutTimestampMs ?? null,
+    'minClockOutLabel' => $minClockOutLabel ?? null,
     'serverTimestampMs' => $now->timestamp * 1000,
     'clockInUrl' => $clockInRoute,
     'clockOutUrl' => $clockOutRoute,
@@ -193,12 +195,20 @@
                             <x-nav-icon name="camera" class="h-5 w-5" aria-hidden="true" />
                         </template>
                         <span x-text="submitting
-                            ? 'Memproses Watermark WebP dan Verifikasi GPS...'
-                            : (mode === 'clock_in' ? 'Ambil Selfie & Absen Masuk (Clock-In)' : 'Ambil Selfie & Absen Pulang (Clock-Out)')">
+                            ? 'Memproses Foto Selfie dan Verifikasi GPS...'
+                            : (mode === 'clock_in'
+                                ? 'Ambil Selfie & Absen Masuk (Clock-In)'
+                                : (isBeforeMinClockOut
+                                    ? 'Belum Waktunya Pulang (Mulai ' + minClockOutLabel + ' WIB)'
+                                    : 'Ambil Selfie & Absen Pulang (Clock-Out)'))">
                         </span>
                     </button>
 
-                    <p x-show="!canSubmit && !submitting" class="text-xs text-center text-ink-muted">
+                    <p x-show="isBeforeMinClockOut && !submitting" x-cloak class="text-xs text-center font-semibold text-warning">
+                        Absen pulang hanya dapat dilakukan mulai pukul <span x-text="minClockOutLabel"></span> WIB sesuai jam selesai shift Anda.
+                    </p>
+
+                    <p x-show="!canSubmit && !submitting && !isBeforeMinClockOut" class="text-xs text-center text-ink-muted">
                         Pastikan kamera depan aktif, akurasi GPS &le; 100 meter, dan posisi Anda valid sebelum menekan tombol absensi.
                     </p>
                 </div>
@@ -206,12 +216,12 @@
                 <div x-show="lastPhotoPreviewUrl" x-cloak class="mt-5 rounded-2xl bg-surface-muted p-4 border border-border flex flex-col sm:flex-row items-center gap-4">
                     <img
                         :src="lastPhotoPreviewUrl"
-                        alt="Pratinjau foto selfie ber-watermark WebP"
+                        alt="Pratinjau foto selfie ber-watermark"
                         class="h-28 w-36 rounded-xl object-cover border border-border shrink-0">
                     <div class="text-xs space-y-1 text-center sm:text-left">
-                        <p class="font-bold text-primary-dark">Bukti Foto Selfie Terkirim (WebP)</p>
+                        <p class="font-bold text-primary-dark">Bukti Foto Selfie Terkirim (<span x-text="lastPhotoFormatLabel"></span>)</p>
                         <p class="text-ink-muted">
-                            Kompresi otomatis WebP: <strong class="text-primary-dark" x-text="lastPhotoSizeKb + ' KB'"></strong>
+                            Kompresi otomatis <span x-text="lastPhotoFormatLabel"></span>: <strong class="text-primary-dark" x-text="lastPhotoSizeKb + ' KB'"></strong>
                         </p>
                         <p class="text-xs text-ink-muted">Watermark nama, jam server WIB, koordinat GPS, dan lokasi kantor tertanam permanen.</p>
                     </div>
@@ -272,7 +282,7 @@
                     <div>
                         <p class="text-xs font-bold text-primary-dark">Pilih Shift Masuk (Otomatis / Manual)</p>
                         <p class="text-[11px] text-ink-muted mt-0.5">
-                            Sistem mendeteksi shift paling sesuai secara otomatis, atau pilih shift yang rentangnya masih valid saat ini.
+                            Pilih Shift Pagi, Siang, atau Malam yang sedang Anda jalani. Sistem memilihkan rekomendasi otomatis sesuai jam saat ini.
                         </p>
                     </div>
                     <div class="space-y-2" role="radiogroup" aria-label="Pilihan Shift Kerja Divisi NOC, Admin, dan Helpdesk">
@@ -281,14 +291,11 @@
                                 type="button"
                                 role="radio"
                                 :aria-checked="(Number(selectedShiftId) === Number(option.id)).toString()"
-                                :disabled="!option.within_window"
                                 @click="selectShift(option)"
                                 :class="Number(selectedShiftId) === Number(option.id)
                                     ? 'border-primary bg-primary-soft text-primary-dark ring-1 ring-primary'
-                                    : (option.within_window
-                                        ? 'border-border bg-surface-muted text-primary-dark hover:bg-primary-soft/60 cursor-pointer'
-                                        : 'border-border bg-surface-subtle text-ink-muted opacity-60 cursor-not-allowed')"
-                                class="w-full min-h-[48px] rounded-xl border px-3.5 py-2.5 text-left transition flex items-center justify-between gap-2">
+                                    : 'border-border bg-surface-muted text-primary-dark hover:bg-primary-soft/60'"
+                                class="w-full min-h-[48px] rounded-xl border px-3.5 py-2.5 text-left transition flex items-center justify-between gap-2 cursor-pointer">
                                 <div class="min-w-0">
                                     <div class="flex flex-wrap items-center gap-1.5">
                                         <span class="text-xs font-bold" x-text="'Shift ' + option.name"></span>
@@ -309,8 +316,8 @@
                                     class="text-[11px] font-bold shrink-0"
                                     :class="Number(selectedShiftId) === Number(option.id)
                                         ? 'text-accent-strong'
-                                        : (option.within_window ? 'text-success' : 'text-ink-subtle')"
-                                    x-text="Number(selectedShiftId) === Number(option.id) ? 'Dipilih' : (option.within_window ? 'Tersedia' : 'Di luar jam')"></span>
+                                        : 'text-ink-muted'"
+                                    x-text="Number(selectedShiftId) === Number(option.id) ? 'Dipilih' : 'Pilih'"></span>
                             </button>
                         </template>
                     </div>
@@ -329,11 +336,18 @@
                             <strong class="text-primary-dark tabular-nums">{{ $activeAttendance->clock_out_at?->format('H:i:s') ?? '--:--:--' }}</strong>
                         </div>
                     </div>
-                    @if ($mode === 'clock_out')
-                    <p class="rounded-xl bg-primary-soft px-3 py-2 text-xs text-primary-dark">
-                        Jam pulang fleksibel: Anda dapat melakukan Clock-Out kapan saja pada hari kerja ini tanpa potongan pulang lebih awal.
-                    </p>
-                    @endif
+                    <div x-show="mode === 'clock_out' && minClockOutLabel" x-cloak>
+                        <p
+                            x-show="isBeforeMinClockOut"
+                            class="rounded-xl bg-warning-soft border border-warning/30 px-3 py-2 text-xs font-semibold text-warning">
+                            Belum waktunya pulang: Absen pulang dibuka mulai pukul <strong x-text="minClockOutLabel"></strong> WIB sesuai jadwal shift.
+                        </p>
+                        <p
+                            x-show="!isBeforeMinClockOut"
+                            class="rounded-xl bg-success-soft border border-success/25 px-3 py-2 text-xs font-semibold text-success">
+                            Waktu pulang telah tiba (mulai <strong x-text="minClockOutLabel"></strong> WIB). Anda dapat melakukan Clock-Out sekarang.
+                        </p>
+                    </div>
                 </div>
                 @endif
             </div>

@@ -103,8 +103,8 @@ class InternRoleAndHrdAttendanceTest extends TestCase
         $attendance = Attendance::query()->findOrFail($attendanceId);
         Storage::disk('local')->assertExists($attendance->photo_in_path);
 
-        // Flexible clock-out works for intern without minimum work-hour block
-        Carbon::setTestNow(Carbon::create(2026, 12, 2, 12, 0, 0, 'Asia/Jakarta'));
+        // Clock-out after shift end (17:00) works for intern
+        Carbon::setTestNow(Carbon::create(2026, 12, 2, 17, 5, 0, 'Asia/Jakarta'));
 
         $this->actingAs($intern)
             ->postJson(route('employee.attendance.clock-out'), [
@@ -305,8 +305,8 @@ class InternRoleAndHrdAttendanceTest extends TestCase
             'amount' => 25000.00,
         ]);
 
-        // HRD Flexible Clock-Out
-        Carbon::setTestNow(Carbon::create(2026, 12, 2, 16, 45, 0, 'Asia/Jakarta'));
+        // HRD Clock-Out at/after shift end (17:00)
+        Carbon::setTestNow(Carbon::create(2026, 12, 2, 17, 5, 0, 'Asia/Jakarta'));
 
         $this->actingAs($hrd)
             ->postJson(route('admin.attendance.clock-out'), [
@@ -334,7 +334,7 @@ class InternRoleAndHrdAttendanceTest extends TestCase
             ->assertOk()
             ->assertSee('Riwayat Absensi Saya')
             ->assertSee('08:35')
-            ->assertSee('16:45');
+            ->assertSee('17:05');
 
         // HRD appears in AttendanceReportService summary
         $report = app(AttendanceReportService::class)->generate(

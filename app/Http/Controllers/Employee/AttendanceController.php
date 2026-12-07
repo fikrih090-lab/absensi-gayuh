@@ -64,6 +64,11 @@ class AttendanceController extends Controller
         $workDate = $openSession?->work_date
             ?? ($shiftContext !== null ? CarbonImmutable::parse($shiftContext['work_date'], config('app.timezone', 'Asia/Jakarta')) : $now);
 
+        $minClockOutAt = $openSession !== null
+            ? $this->attendanceService->resolveMinimumClockOutAt($openSession)
+            : null;
+        $minClockOutLabel = $this->formatClockOutLabel($minClockOutAt, $now);
+
         $isHrd = $user->isHrd();
 
         return view('employee.attendance.index', [
@@ -75,6 +80,8 @@ class AttendanceController extends Controller
             'shiftOptions' => $shiftOptions,
             'workDate' => $workDate,
             'activeAttendance' => $activeAttendance,
+            'minClockOutTimestampMs' => $minClockOutAt !== null ? $minClockOutAt->timestamp * 1000 : null,
+            'minClockOutLabel' => $minClockOutLabel,
             'mode' => $mode,
             'pageTitle' => $isHrd ? 'Absensi Saya (Live Selfie)' : 'Absensi Live Selfie',
             'clockInRoute' => $isHrd ? route('admin.attendance.clock-in') : route('employee.attendance.clock-in'),
@@ -98,6 +105,9 @@ class AttendanceController extends Controller
             shiftId: $requestedShiftId !== null ? (int) $requestedShiftId : null,
         );
 
+        $now = CarbonImmutable::now(config('app.timezone', 'Asia/Jakarta'));
+        $minClockOutAt = $this->attendanceService->resolveMinimumClockOutAt($attendance);
+
         return response()->json([
             'message' => 'Absensi masuk berhasil dicatat.',
             'data' => [
@@ -113,6 +123,8 @@ class AttendanceController extends Controller
                 'shift_name' => $attendance->shift?->name,
                 'shift_range' => $attendance->shift?->formattedTimeRange(),
                 'is_overnight' => $attendance->shift?->isOvernightShift() ?? false,
+                'min_clock_out_timestamp_ms' => $minClockOutAt !== null ? $minClockOutAt->timestamp * 1000 : null,
+                'min_clock_out_label' => $this->formatClockOutLabel($minClockOutAt, $now),
                 'photo_in_url' => $attendance->photoInUrl(),
                 'is_flagged' => $attendance->is_flagged,
             ],
@@ -185,5 +197,18 @@ class AttendanceController extends Controller
                 'formatted_total_hours' => sprintf('%dj %dm', intdiv($totalWorkMinutes, 60), $totalWorkMinutes % 60),
             ],
         ]);
+    }
+
+    private function formatClockOutLabel(?CarbonImmutable $minClockOutAt, CarbonImmutable $now): ?string
+    {
+        if ($minClockOutAt === null) {
+            return null;
+        }
+
+        if ($minClockOutAt->toDateString() !== $now->toDateString()) {
+            return $minClockOutAt->translatedFormat('d M Y').' '.$minClockOutAt->format('H:i');
+        }
+
+        return $minClockOutAt->format('H:i');
     }
 }
