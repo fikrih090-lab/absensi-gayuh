@@ -95,6 +95,7 @@ class AttendanceController extends Controller
             'workDate' => $workDate,
             'activeAttendance' => $activeAttendance,
             'hasOpenSession' => $openSession !== null,
+            'isCrossDayOpenSession' => $openSession !== null && $openSession->work_date->toDateString() !== $now->toDateString(),
             'clockInCount' => (int) ($activeAttendance?->clock_in_count ?? 0),
             'minClockOutTimestampMs' => $minClockOutAt !== null ? $minClockOutAt->timestamp * 1000 : null,
             'minClockOutLabel' => $minClockOutLabel,

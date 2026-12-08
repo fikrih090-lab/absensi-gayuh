@@ -132,6 +132,12 @@
                     </a>
                 </div>
 
+                @if ($isCrossDayOpenSession ?? false)
+                <div x-show="hasOpenSession && sessionState === 'clock_out'" class="rounded-xl bg-accent-soft border border-accent/40 px-4 py-3 text-xs text-primary-dark font-semibold">
+                    Sesi absensi <strong>{{ $shift?->name ?? 'Kerja' }}</strong> tanggal <strong>{{ $workDate->translatedFormat('d M Y') }}</strong> masih aktif (lembur / lintas hari). Pilih <strong>Absen Pulang</strong> di bawah untuk menyelesaikan sesi tersebut.
+                </div>
+                @endif
+
                 <div x-show="submitError && !cameraOpen" x-cloak role="alert" class="rounded-xl bg-danger-soft border border-danger/25 px-4 py-3 text-sm text-danger font-semibold" x-text="submitError"></div>
 
                 <div x-show="submitSuccess" x-cloak role="status" class="rounded-xl bg-success-soft border border-success/25 px-4 py-3 text-sm text-success space-y-1">

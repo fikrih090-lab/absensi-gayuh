@@ -68,7 +68,11 @@
                             @endif
                         </div>
 
-                        @if ($activeShift?->isOvernightShift())
+                        @if ($openAttendance !== null && $openAttendance->work_date->toDateString() !== $today->toDateString())
+                        <span class="rounded-lg bg-accent px-2.5 py-0.5 text-[11px] font-bold text-primary-dark shrink-0">
+                            Sesi {{ $openAttendance->work_date->translatedFormat('d M') }} Aktif
+                        </span>
+                        @elseif ($activeShift?->isOvernightShift())
                         <span class="rounded-lg bg-accent px-2.5 py-0.5 text-[11px] font-bold text-primary-dark shrink-0">
                             Lintas Hari
                         </span>

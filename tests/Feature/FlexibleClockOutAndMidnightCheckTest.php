@@ -157,7 +157,17 @@ class FlexibleClockOutAndMidnightCheckTest extends TestCase
             'clock_in_at' => Carbon::create(2026, 12, 2, 0, 2, 0, 'Asia/Jakarta'),
         ]);
 
+        // At 00:05 WIB, prior regular shift (clocked in 08:05) is still inside the 18-hour overtime grace window (until 02:05).
         Carbon::setTestNow(Carbon::create(2026, 12, 2, 0, 5, 0, 'Asia/Jakarta'));
+
+        $this->artisan('attendance:check-missing-clockout')->assertSuccessful();
+
+        $yesterdayOpen->refresh();
+        $this->assertFalse($yesterdayOpen->is_missing_clock_out);
+        $this->assertDatabaseCount('attendance_penalties', 0);
+
+        // At 02:10 WIB (past 18-hour overtime cutoff 02:05), prior open shift is marked missing clock-out with penalty.
+        Carbon::setTestNow(Carbon::create(2026, 12, 2, 2, 10, 0, 'Asia/Jakarta'));
 
         $this->artisan('attendance:check-missing-clockout')->assertSuccessful();
 
@@ -183,8 +193,8 @@ class FlexibleClockOutAndMidnightCheckTest extends TestCase
 
         $this->assertDatabaseCount('attendance_penalties', 1);
 
-        // Marked attendance must not block the employee from clocking in on the new workday
-        $this->assertNull($missedUser->attendances()->openWithinHours(16, now())->first());
+        // Marked attendance past overtime cutoff must not block the employee from clocking in on the new workday
+        $this->assertNull($missedUser->attendances()->openWithinHours(18, now())->first());
 
         Carbon::setTestNow();
     }
@@ -254,7 +264,8 @@ class FlexibleClockOutAndMidnightCheckTest extends TestCase
             'clock_in_at' => Carbon::create(2026, 12, 1, 8, 10, 0, 'Asia/Jakarta'),
         ]);
 
-        Carbon::setTestNow(Carbon::create(2026, 12, 2, 0, 5, 0, 'Asia/Jakarta'));
+        // Past the 18-hour overtime cutoff (08:10 + 18h = 02:10 WIB next day)
+        Carbon::setTestNow(Carbon::create(2026, 12, 2, 2, 15, 0, 'Asia/Jakarta'));
         $this->artisan('attendance:check-missing-clockout')->assertSuccessful();
 
         $this->assertTrue($attendance->fresh()->is_missing_clock_out);
@@ -263,14 +274,14 @@ class FlexibleClockOutAndMidnightCheckTest extends TestCase
         Carbon::setTestNow();
     }
 
-    public function test_scheduler_registers_missing_clock_out_command_daily_at_00_05_wib(): void
+    public function test_scheduler_registers_missing_clock_out_command_hourly_at_minute_05_wib(): void
     {
         $schedule = app(Schedule::class);
         $event = collect($schedule->events())
             ->first(fn ($e): bool => str_contains((string) $e->command, 'attendance:check-missing-clockout'));
 
         $this->assertNotNull($event);
-        $this->assertSame('5 0 * * *', $event->expression);
+        $this->assertSame('5 * * * *', $event->expression);
         $this->assertSame('Asia/Jakarta', $event->timezone);
     }
 

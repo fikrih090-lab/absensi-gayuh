@@ -185,6 +185,53 @@ class PenaltyService
     }
 
     /**
+     * Remove any automatic no_clock_out penalty when a valid overtime clock-out is recorded within grace cutoff.
+     */
+    public function clearMissingClockOutPenalty(Attendance $attendance): bool
+    {
+        $removed = DB::transaction(function () use ($attendance): bool {
+            $penalties = AttendancePenalty::query()
+                ->where('attendance_id', $attendance->id)
+                ->where('penalty_type', PenaltyRuleType::NoClockOut->value)
+                ->lockForUpdate()
+                ->get();
+
+            if ($penalties->isEmpty()) {
+                return false;
+            }
+
+            foreach ($penalties as $existing) {
+                if (! $existing->is_waived && $existing->is_leave_deducted && $existing->leave_deduction_days > 0) {
+                    $year = (int) $existing->penalty_date->year;
+                    $lockedBalance = LeaveBalance::query()
+                        ->where('user_id', $existing->user_id)
+                        ->where('year', $year)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($lockedBalance !== null) {
+                        $restoredUsed = max(0, (int) $lockedBalance->used_days - (int) $existing->leave_deduction_days);
+                        $lockedBalance->update([
+                            'used_days' => $restoredUsed,
+                            'remaining_days' => max(0, (int) $lockedBalance->total_quota - $restoredUsed),
+                        ]);
+                    }
+                }
+
+                $existing->delete();
+            }
+
+            return true;
+        });
+
+        if ($removed) {
+            $this->badgeService->forget();
+        }
+
+        return $removed;
+    }
+
+    /**
      * Manually apply leave-quota deduction to an existing active penalty (HRD/Admin action).
      *
      * @throws ValidationException

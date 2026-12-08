@@ -210,8 +210,14 @@ class PenaltyLeaveDeductionAndFaviconTest extends TestCase
             'is_leave_deducted' => false,
         ]);
 
-        // Next day 00:05 WIB -> midnight check marks missing clock-out and deducts 1 more day for employee (idempotently)
+        // Next day 00:05 WIB -> still within 18-hour overtime grace (08:50 + 18h = 02:50 WIB), so not marked yet.
         Carbon::setTestNow(Carbon::create(2026, 12, 2, 0, 5, 0, 'Asia/Jakarta'));
+        $this->artisan('attendance:check-missing-clockout')->assertSuccessful();
+        $balance->refresh();
+        $this->assertSame(3, $balance->used_days);
+
+        // Next day 03:05 WIB (past 18-hour overtime grace) -> marks missing clock-out and deducts 1 more day (idempotently).
+        Carbon::setTestNow(Carbon::create(2026, 12, 2, 3, 5, 0, 'Asia/Jakarta'));
         $this->artisan('attendance:check-missing-clockout')->assertSuccessful();
         $this->artisan('attendance:check-missing-clockout')->assertSuccessful();
 

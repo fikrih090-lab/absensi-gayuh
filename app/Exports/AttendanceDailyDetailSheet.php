@@ -88,8 +88,8 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
             ?? ($row->is_missing_clock_out ? 'Tidak Absen Pulang' : '-');
 
         $clockOutStatus = match (true) {
-            $row->is_missing_clock_out => 'Tidak Absen Pulang',
             $clockOutAt !== null => 'Sudah Pulang',
+            $row->is_missing_clock_out => 'Tidak Absen Pulang',
             $row->clock_in_at !== null => 'Belum Pulang',
             default => '-',
         };

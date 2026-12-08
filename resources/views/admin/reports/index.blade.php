@@ -227,8 +227,10 @@
                             $rowMidnightTargets = $att->midnightCheckpointTargets();
                             $rowClockOutAt = $att->resolvedClockOutAt();
                             $rowClockOutOffice = $att->resolvedClockOutOffice();
+                            $rowIsMissingClockOut = $att->is_missing_clock_out && $rowClockOutAt === null;
+                            $rowIsCrossDayCheckout = $rowClockOutAt !== null && $rowClockOutAt->toDateString() !== $att->work_date->toDateString();
                             @endphp
-                            <tr @class(['hover:bg-surface-subtle transition', 'bg-danger-soft/35'=> $att->is_missing_clock_out])>
+                            <tr @class(['hover:bg-surface-subtle transition', 'bg-danger-soft/35'=> $rowIsMissingClockOut])>
                                 <td class="px-4 py-3 font-bold text-primary-dark">{{ $att->work_date->format('d M Y') }}</td>
                                 <td class="px-4 py-3">
                                     <p class="font-bold text-primary-dark">{{ $att->user?->name }}</p>
@@ -262,13 +264,13 @@
                                 </td>
                                 <td class="px-3 py-3">
                                     @if ($rowClockOutAt)
-                                    <p class="font-bold text-primary-dark">{{ $rowClockOutAt->format('H:i') }}</p>
+                                    <p class="font-bold text-primary-dark">{{ $rowClockOutAt->format('H:i') }}@if ($rowIsCrossDayCheckout) <span class="text-[11px] font-semibold text-ink-muted">(+1h)</span>@endif</p>
                                     @if ($rowClockOutOffice && $rowClockOutOffice->id !== $att->office_id)
                                     <p class="text-[11px] font-semibold text-accent-strong">{{ $rowClockOutOffice->name }}</p>
                                     @else
-                                    <p class="text-[11px] text-ink-muted">Sesuai shift</p>
+                                    <p class="text-[11px] text-ink-muted">{{ $rowIsCrossDayCheckout ? 'Lintas hari' : 'Sesuai shift' }}</p>
                                     @endif
-                                    @elseif ($att->is_missing_clock_out)
+                                    @elseif ($rowIsMissingClockOut)
                                     <span class="font-bold text-danger">Tidak Absen Pulang</span>
                                     @else
                                     <span class="text-ink-muted">-</span>
@@ -279,7 +281,7 @@
                                 <td class="px-3 py-3">
                                     <div class="flex flex-wrap items-center gap-1">
                                         <x-status-badge :status="$att->status" />
-                                        @if ($att->is_missing_clock_out)
+                                        @if ($rowIsMissingClockOut)
                                         <span class="inline-flex items-center rounded-full bg-danger-soft border border-danger/35 px-2 py-0.5 text-[11px] font-bold text-danger">
                                             Tidak Absen Pulang
                                         </span>
@@ -297,10 +299,10 @@
                                     <span class="block text-[11px] font-bold text-accent-strong">Potong {{ $rowLeaveDeduct }} hr cuti</span>
                                     @endif
                                 </td>
-                                <td class="px-4 py-3 text-xs {{ $att->is_flagged ? 'text-warning font-bold' : ($att->is_missing_clock_out ? 'text-danger font-bold' : 'text-ink-muted') }}">
+                                <td class="px-4 py-3 text-xs {{ $att->is_flagged ? 'text-warning font-bold' : ($rowIsMissingClockOut ? 'text-danger font-bold' : 'text-ink-muted') }}">
                                     @php
                                     $notes = [];
-                                    if ($att->is_missing_clock_out) {
+                                    if ($rowIsMissingClockOut) {
                                     $notes[] = 'Tidak Absen Pulang';
                                     }
                                     if ($att->is_flagged) {

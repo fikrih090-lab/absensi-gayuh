@@ -33,10 +33,7 @@ class DashboardController extends Controller
             ->forDate($today)
             ->first();
 
-        $openAttendance = $user->attendances()
-            ->with(['shift:id,name,start_time,end_time,late_tolerance_minutes,is_overnight', 'office:id,name', 'checkout.office:id,name'])
-            ->openWithinHours(AttendanceService::OVERNIGHT_WINDOW_HOURS, $today)
-            ->first();
+        $openAttendance = $this->attendanceService->findActiveOpenSession($user, $today);
 
         $todayAttendance = $openAttendance ?? $user->attendances()
             ->with(['shift:id,name,start_time,end_time,late_tolerance_minutes,is_overnight', 'office:id,name', 'checkout.office:id,name'])

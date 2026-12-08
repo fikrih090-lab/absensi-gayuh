@@ -295,13 +295,15 @@
             $pdfRequiresMidnight = $att->requiresMidnightCheckpoints();
             $pdfClockOutAt = $att->resolvedClockOutAt();
             $pdfClockOutOffice = $att->resolvedClockOutOffice();
+            $pdfIsMissingClockOut = $att->is_missing_clock_out && $pdfClockOutAt === null;
+            $pdfIsCrossDayCheckout = $pdfClockOutAt !== null && $pdfClockOutAt->toDateString() !== $att->work_date->toDateString();
             if ($pdfRequiresMidnight) {
             $pdfNotes[] = $att->midnightCompletionLabel();
             }
             if ($pdfClockOutOffice && $pdfClockOutOffice->id !== $att->office_id) {
             $pdfNotes[] = 'Pulang: '.$pdfClockOutOffice->name;
             }
-            if ($att->is_missing_clock_out) {
+            if ($pdfIsMissingClockOut) {
             $pdfNotes[] = 'Tidak Absen Pulang';
             }
             if ($att->is_flagged && $att->flag_reason) {
@@ -335,8 +337,14 @@
                     -
                     @endif
                 </td>
-                <td class="{{ $att->is_missing_clock_out ? 'badge-missing' : '' }}">
-                    {{ $pdfClockOutAt?->format('H:i') ?? ($att->is_missing_clock_out ? 'Tidak Absen Pulang' : '-') }}
+                <td class="{{ $pdfIsMissingClockOut ? 'badge-missing' : '' }}">
+                    @if ($pdfClockOutAt)
+                    {{ $pdfClockOutAt->format('H:i') }}@if ($pdfIsCrossDayCheckout) (+1h)@endif
+                    @elseif ($pdfIsMissingClockOut)
+                    Tidak Absen Pulang
+                    @else
+                    -
+                    @endif
                 </td>
                 <td>{{ $att->formattedWorkDuration() ?? '-' }}</td>
                 <td class="text-center">{{ $att->late_minutes }} mnt</td>
@@ -348,7 +356,7 @@
                     <br>Potong {{ $pdfRowLeaveDeduct }} hr cuti
                     @endif
                 </td>
-                <td class="{{ $att->is_missing_clock_out ? 'badge-missing' : ($att->is_flagged ? 'badge-flag' : '') }}">
+                <td class="{{ $pdfIsMissingClockOut ? 'badge-missing' : ($att->is_flagged ? 'badge-flag' : '') }}">
                     {{ $pdfNotes !== [] ? implode('; ', $pdfNotes) : '-' }}
                 </td>
             </tr>

@@ -197,7 +197,9 @@ class AttendanceReportService
             'absent' => $alphaCount,
             'total_work_minutes' => $totalWorkMinutes,
             'formatted_work_hours' => sprintf('%dj %dm', intdiv($totalWorkMinutes, 60), $totalWorkMinutes % 60),
-            'missing_clock_out' => $userAttendances->where('is_missing_clock_out', true)->count(),
+            'missing_clock_out' => $userAttendances
+                ->filter(fn (Attendance $att): bool => $att->is_missing_clock_out && ! $att->hasCheckedOut())
+                ->count(),
             'total_penalty_amount' => $totalPenaltyAmount,
             'formatted_penalty' => 'Rp '.number_format($totalPenaltyAmount, 0, ',', '.'),
             'leave_deduction_days' => $leaveDeductionDays,

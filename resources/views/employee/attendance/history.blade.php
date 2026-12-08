@@ -85,6 +85,8 @@
                         $midnightTargets = $att->midnightCheckpointTargets();
                         $resolvedClockOutAt = $att->resolvedClockOutAt();
                         $resolvedClockOutOffice = $att->resolvedClockOutOffice();
+                        $isMissingClockOut = $att->is_missing_clock_out && $resolvedClockOutAt === null;
+                        $isCrossDayCheckout = $resolvedClockOutAt !== null && $resolvedClockOutAt->toDateString() !== $att->work_date->toDateString();
                         $previewPayload = [
                         'date' => $att->work_date->translatedFormat('l, d F Y'),
                         'shift' => $att->shift?->name ?? '-',
@@ -94,7 +96,7 @@
                         'distance' => $att->distance_in_meters,
                         'latIn' => $att->lat_in,
                         'lngIn' => $att->lng_in,
-                        'isMissingClockOut' => $att->is_missing_clock_out,
+                        'isMissingClockOut' => $isMissingClockOut,
                         'photoInUrl' => $att->photoInUrl(),
                         'photoOutUrl' => $att->photoOutUrl(),
                         'requiresMidnight' => $requiresMidnight,
@@ -109,7 +111,7 @@
                         'midnight2PhotoUrl' => $att->photoMidnightCheck2Url(),
                         ];
                         @endphp
-                        <tr @class(['hover:bg-surface-subtle transition', 'bg-danger-soft/35'=> $att->is_missing_clock_out])>
+                        <tr @class(['hover:bg-surface-subtle transition', 'bg-danger-soft/35'=> $isMissingClockOut])>
                             <td class="px-5 py-4">
                                 <p class="font-bold text-primary-dark">{{ $att->work_date->translatedFormat('d M Y') }}</p>
                                 <p class="text-xs text-ink-muted">{{ $att->shift?->name ?? '-' }} &middot; {{ $att->office?->name ?? '-' }}</p>
@@ -128,16 +130,22 @@
                                 </p>
                                 @endif
                             </td>
-                            <td class="px-5 py-4 tabular-nums font-bold {{ $att->is_missing_clock_out ? 'text-danger' : 'text-primary-dark' }}">
-                                {{ $resolvedClockOutAt?->format('H:i') ?? ($att->is_missing_clock_out ? 'Tidak Absen Pulang' : '--:--') }}
+                            <td class="px-5 py-4 tabular-nums font-bold {{ $isMissingClockOut ? 'text-danger' : 'text-primary-dark' }}">
+                                @if ($resolvedClockOutAt)
+                                {{ $resolvedClockOutAt->format('H:i') }}@if ($isCrossDayCheckout) <span class="text-[11px] font-semibold text-ink-muted">(+1h)</span>@endif
+                                @elseif ($isMissingClockOut)
+                                Tidak Absen Pulang
+                                @else
+                                --:--
+                                @endif
                             </td>
-                            <td class="px-5 py-4 tabular-nums text-xs font-semibold {{ $att->is_missing_clock_out ? 'text-danger' : 'text-ink-muted' }}">
-                                {{ $att->formattedWorkDuration() ?? ($att->is_missing_clock_out ? 'Tidak Absen Pulang' : 'Aktif / Belum pulang') }}
+                            <td class="px-5 py-4 tabular-nums text-xs font-semibold {{ $isMissingClockOut ? 'text-danger' : 'text-ink-muted' }}">
+                                {{ $att->formattedWorkDuration() ?? ($isMissingClockOut ? 'Tidak Absen Pulang' : 'Aktif / Belum pulang') }}
                             </td>
                             <td class="px-5 py-4">
                                 <div class="flex flex-wrap items-center gap-1.5">
                                     <x-status-badge :status="$att->status" />
-                                    @if ($att->is_missing_clock_out)
+                                    @if ($isMissingClockOut)
                                     <span class="inline-flex items-center rounded-full bg-danger-soft border border-danger/35 px-2.5 py-0.5 text-[11px] font-bold text-danger">
                                         Tidak Absen Pulang
                                     </span>

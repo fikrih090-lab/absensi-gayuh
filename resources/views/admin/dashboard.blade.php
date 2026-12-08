@@ -399,6 +399,8 @@
                                 $resolvedClockOutAt = $att->resolvedClockOutAt();
                                 $resolvedClockOutOffice = $att->resolvedClockOutOffice();
                                 $resolvedDistanceOut = $att->resolvedDistanceOutMeters();
+                                $isMissingClockOut = $att->is_missing_clock_out && $resolvedClockOutAt === null;
+                                $isCrossDayCheckout = $resolvedClockOutAt !== null && $resolvedClockOutAt->toDateString() !== $att->work_date->toDateString();
                                 $inspectPayload = [
                                 'employeeName' => $att->user?->name ?? '-',
                                 'employeeCode' => $att->user?->employee_code ?? '-',
@@ -418,7 +420,7 @@
                                 'deviceInfo' => $att->device_info,
                                 'isFlagged' => $att->is_flagged,
                                 'flagReason' => $att->flag_reason,
-                                'isMissingClockOut' => $att->is_missing_clock_out,
+                                'isMissingClockOut' => $isMissingClockOut,
                                 'photoInUrl' => $att->photoInUrl(),
                                 'photoOutUrl' => $att->photoOutUrl(),
                                 'requiresMidnight' => $requiresMidnight,
@@ -434,7 +436,7 @@
                                 ];
                                 @endphp
                                 <tr @class([ 'hover:bg-surface-subtle transition' , 'bg-warning-soft/40'=> $att->is_flagged,
-                                    'bg-danger-soft/35' => $att->is_missing_clock_out && ! $att->is_flagged,
+                                    'bg-danger-soft/35' => $isMissingClockOut && ! $att->is_flagged,
                                     ])>
                                     <td class="py-3.5 pr-3">
                                         <div class="flex flex-wrap items-center gap-1.5">
@@ -453,8 +455,8 @@
                                         <p class="font-bold text-primary-dark">
                                             {{ $att->clock_in_at?->format('H:i') ?? '--:--' }} -
                                             @if ($resolvedClockOutAt)
-                                            {{ $resolvedClockOutAt->format('H:i') }}
-                                            @elseif ($att->is_missing_clock_out)
+                                            {{ $resolvedClockOutAt->format('H:i') }}@if ($isCrossDayCheckout) <span class="text-[11px] font-semibold text-ink-muted">(+1h)</span>@endif
+                                            @elseif ($isMissingClockOut)
                                             <span class="text-danger">Lupa Pulang</span>
                                             @else
                                             --:--
@@ -486,7 +488,7 @@
                                     <td class="py-3.5 px-3">
                                         <div class="flex flex-wrap items-center gap-1">
                                             <x-status-badge :status="$att->status" />
-                                            @if ($att->is_missing_clock_out)
+                                            @if ($isMissingClockOut)
                                             <span class="inline-flex items-center rounded-full bg-danger-soft border border-danger/35 px-2.5 py-0.5 text-[11px] font-bold text-danger">
                                                 Tidak Absen Pulang
                                             </span>

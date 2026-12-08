@@ -24,7 +24,7 @@ class AttendanceService
 {
     public const float MAX_ACCURACY_METERS = 100.0;
 
-    public const int OVERNIGHT_WINDOW_HOURS = 16;
+    public const int OVERNIGHT_WINDOW_HOURS = 18;
 
     public const int DYNAMIC_SHIFT_EARLY_WINDOW_MINUTES = 120;
 
@@ -44,6 +44,7 @@ class AttendanceService
         private readonly AttendancePhotoService $photoService,
         private readonly PenaltyService $penaltyService,
         private readonly TelegramNotificationService $telegramNotificationService,
+        private readonly MissingClockOutService $missingClockOutService,
     ) {}
 
     /**
@@ -324,10 +325,30 @@ class AttendanceService
 
     public function findActiveOpenSession(User $user, ?CarbonInterface $now = null): ?Attendance
     {
-        return $user->attendances()
+        $timezone = config('app.timezone', 'Asia/Jakarta');
+        $moment = CarbonImmutable::instance($now ?? now())->setTimezone($timezone);
+        $todayDate = $moment->toDateString();
+
+        $latest = $user->attendances()
             ->with(['office', 'clockOutOffice', 'checkout.office', 'shift'])
-            ->openWithinHours(self::OVERNIGHT_WINDOW_HOURS, $now ?? now())
+            ->whereNotNull('clock_in_at')
+            ->where(function ($sub) use ($moment, $todayDate): void {
+                $sub->where('clock_in_at', '>=', $moment->subHours(self::OVERNIGHT_WINDOW_HOURS))
+                    ->orWhere('work_date', $todayDate);
+            })
+            ->latest('clock_in_at')
+            ->orderByDesc('id')
             ->first();
+
+        if ($latest === null || $latest->hasCheckedOut()) {
+            return null;
+        }
+
+        if ($latest->is_missing_clock_out && ! $this->missingClockOutService->isWithinOvertimeGraceWindow($latest, $moment, $timezone)) {
+            return null;
+        }
+
+        return $latest;
     }
 
     /**
@@ -651,7 +672,7 @@ class AttendanceService
 
         if ($openAttendance === null) {
             throw ValidationException::withMessages([
-                'attendance' => 'Tidak ditemukan sesi absensi masuk yang masih aktif dalam 16 jam terakhir.',
+                'attendance' => 'Tidak ditemukan sesi absensi masuk yang masih aktif dalam '.self::OVERNIGHT_WINDOW_HOURS.' jam terakhir.',
             ]);
         }
 
@@ -669,6 +690,8 @@ class AttendanceService
 
         $storedPhotoPath = $this->photoService->store($photo, $now, $clientStamped);
 
+        $recoveredMissingClockOut = false;
+
         try {
             $completed = DB::transaction(function () use (
                 $openAttendance,
@@ -679,10 +702,11 @@ class AttendanceService
                 $latitude,
                 $longitude,
                 $accuracy,
-                $storedPhotoPath
+                $storedPhotoPath,
+                &$recoveredMissingClockOut
             ): Attendance {
                 $locked = Attendance::query()
-                    ->with('checkout')
+                    ->with(['checkout', 'shift'])
                     ->whereKey($openAttendance->id)
                     ->lockForUpdate()
                     ->firstOrFail();
@@ -694,10 +718,17 @@ class AttendanceService
                 }
 
                 if ($locked->is_missing_clock_out) {
-                    throw ValidationException::withMessages([
-                        'attendance' => 'Sesi absensi sebelumnya sudah ditandai tidak absen pulang saat ganti hari.',
-                    ]);
+                    if (! $this->missingClockOutService->isWithinOvertimeGraceWindow($locked, $now, $now->getTimezone()->getName())) {
+                        throw ValidationException::withMessages([
+                            'attendance' => 'Sesi absensi sebelumnya sudah melewati batas toleransi lembur dan ditandai tidak absen pulang.',
+                        ]);
+                    }
+
+                    $recoveredMissingClockOut = true;
                 }
+
+                $isCrossDayOvertime = $locked->work_date->toDateString() !== $now->toDateString()
+                    && ! ($locked->shift?->isOvernightShift() ?? false);
 
                 // Persist check-out strictly in the dedicated attendance_checkouts table (never late, zero penalty).
                 AttendanceCheckout::query()->create([
@@ -714,11 +745,22 @@ class AttendanceService
                     'photo_out_path' => $storedPhotoPath,
                     'is_late' => false,
                     'late_minutes' => 0,
-                    'notes' => 'Absen pulang tercatat sesuai jadwal shift.',
+                    'notes' => $isCrossDayOvertime
+                        ? 'Absen pulang lembur lintas hari tercatat sesuai jadwal shift.'
+                        : 'Absen pulang tercatat sesuai jadwal shift.',
                 ]);
+
+                if ($recoveredMissingClockOut) {
+                    $locked->update(['is_missing_clock_out' => false]);
+                    $this->penaltyService->clearMissingClockOutPenalty($locked);
+                }
 
                 return $locked->fresh(['user', 'office', 'clockOutOffice', 'checkout.office', 'shift']);
             });
+
+            if ($recoveredMissingClockOut) {
+                Cache::forget('admin.nav.badges');
+            }
 
             $this->telegramNotificationService->dispatchAttendanceNotification($completed, 'clock_out');
 

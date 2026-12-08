@@ -14,9 +14,50 @@ class MissingClockOutService
 {
     public const int OVERNIGHT_TOLERANCE_HOURS = 4;
 
+    public const int REGULAR_OVERTIME_TOLERANCE_HOURS = 18;
+
     public function __construct(
         private readonly PenaltyService $penaltyService,
     ) {}
+
+    /**
+     * Resolve the exact WIB deadline after which an unclosed attendance is considered missing clock-out.
+     * Overnight shifts retain shift end + 4h tolerance; regular/day/afternoon shifts get up to 18h overtime
+     * tolerance from clock-in (capped at the next day's shift start).
+     */
+    public function resolveCutoffAt(Attendance $attendance, ?string $timezone = null): CarbonImmutable
+    {
+        $tz = $timezone ?? config('app.timezone', 'Asia/Jakarta');
+        $shift = $attendance->relationLoaded('shift') ? $attendance->shift : $attendance->shift()->first();
+        $workDate = $attendance->work_date->toDateString();
+
+        $clockInAt = $attendance->clock_in_at !== null
+            ? CarbonImmutable::instance($attendance->clock_in_at)->setTimezone($tz)
+            : CarbonImmutable::parse($workDate.' 00:00:00', $tz);
+
+        if ($shift !== null && $shift->isOvernightShift()) {
+            $shiftEndAt = $shift->windowBoundsForWorkDate($workDate, $tz)['end'];
+
+            return $shiftEndAt->addHours(self::OVERNIGHT_TOLERANCE_HOURS);
+        }
+
+        if ($shift !== null) {
+            $bounds = $shift->windowBoundsForWorkDate($workDate, $tz);
+            $overtimeDeadline = $clockInAt->addHours(self::REGULAR_OVERTIME_TOLERANCE_HOURS);
+            $nextDayShiftStart = $bounds['start']->addDay();
+
+            return $overtimeDeadline->lessThan($nextDayShiftStart)
+                ? $overtimeDeadline
+                : $nextDayShiftStart;
+        }
+
+        return $clockInAt->addHours(self::REGULAR_OVERTIME_TOLERANCE_HOURS);
+    }
+
+    public function isWithinOvertimeGraceWindow(Attendance $attendance, CarbonImmutable $now, ?string $timezone = null): bool
+    {
+        return $now->lessThanOrEqualTo($this->resolveCutoffAt($attendance, $timezone));
+    }
 
     /**
      * Mark open attendances from prior work dates as missing clock-out and apply the active no_clock_out rule idempotently.
@@ -62,7 +103,7 @@ class MissingClockOutService
                 foreach ($attendances as $attendance) {
                     $checked++;
 
-                    if ($this->isWithinOvernightGraceWindow($attendance, $now, $timezone)) {
+                    if ($this->isWithinOvertimeGraceWindow($attendance, $now, $timezone)) {
                         $skippedOvernight++;
 
                         continue;
@@ -114,21 +155,5 @@ class MissingClockOutService
             'skipped_overnight' => $skippedOvernight,
             'penalties_recorded' => $penaltiesRecorded,
         ];
-    }
-
-    private function isWithinOvernightGraceWindow(Attendance $attendance, CarbonImmutable $now, string $timezone): bool
-    {
-        $shift = $attendance->shift;
-
-        if ($shift === null || ! $shift->isOvernightShift()) {
-            return false;
-        }
-
-        $shiftEndAt = $shift->windowBoundsForWorkDate(
-            $attendance->work_date->toDateString(),
-            $timezone
-        )['end'];
-
-        return $now->lessThanOrEqualTo($shiftEndAt->addHours(self::OVERNIGHT_TOLERANCE_HOURS));
     }
 }

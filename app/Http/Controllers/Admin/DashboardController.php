@@ -135,6 +135,9 @@ class DashboardController extends Controller
                 ->map(function (Attendance $att): array {
                     $clockOutAt = $att->resolvedClockOutAt();
                     $clockOutOffice = $att->resolvedClockOutOffice();
+                    $clockOutTimeText = $clockOutAt !== null
+                        ? $clockOutAt->format('H:i').($clockOutAt->toDateString() !== $att->work_date->toDateString() ? ' (+1h)' : '')
+                        : ($att->is_missing_clock_out ? 'Lupa Pulang' : '--:--');
 
                     return [
                         'name' => $att->user?->name ?? '-',
@@ -142,7 +145,7 @@ class DashboardController extends Controller
                         'division' => $att->user?->division ?? '-',
                         'badge' => $att->status->label(),
                         'badgeTone' => $att->status === AttendanceStatus::FieldDuty ? 'info' : 'success',
-                        'timeLabel' => ($att->clock_in_at?->format('H:i') ?? '--:--').' - '.($clockOutAt?->format('H:i') ?? ($att->is_missing_clock_out ? 'Lupa Pulang' : '--:--')),
+                        'timeLabel' => ($att->clock_in_at?->format('H:i') ?? '--:--').' - '.$clockOutTimeText,
                         'meta' => ($att->shift?->name ? 'Shift '.$att->shift->name : 'Shift -')
                             .' · '
                             .($att->office?->name ?? '-')

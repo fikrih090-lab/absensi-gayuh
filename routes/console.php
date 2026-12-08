@@ -10,5 +10,5 @@ Artisan::command('inspire', function () {
 
 Schedule::command('attendance:check-missing-clockout')
     ->timezone(config('app.timezone', 'Asia/Jakarta'))
-    ->dailyAt('00:05')
+    ->hourlyAt(5)
     ->withoutOverlapping();

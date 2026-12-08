@@ -485,7 +485,10 @@ class Attendance extends Model
      */
     public function scopeMissingClockOut(Builder $query): Builder
     {
-        return $query->where('is_missing_clock_out', true);
+        return $query
+            ->where('is_missing_clock_out', true)
+            ->whereNull('clock_out_at')
+            ->whereDoesntHave('checkout');
     }
 
     /**
@@ -512,12 +515,12 @@ class Attendance extends Model
     }
 
     /**
-     * Rolling window lookup supports overnight shifts whose clock-out happens the next calendar day.
+     * Rolling window lookup supports cross-midnight overtime and overnight shifts whose clock-out happens the next calendar day.
      *
      * @param  Builder<Attendance>  $query
      * @return Builder<Attendance>
      */
-    public function scopeOpenWithinHours(Builder $query, int $hours = 16, ?CarbonInterface $referenceTime = null): Builder
+    public function scopeOpenWithinHours(Builder $query, int $hours = 18, ?CarbonInterface $referenceTime = null): Builder
     {
         $now = $referenceTime ?? now();
         $todayDate = $now->toDateString();
@@ -531,6 +534,7 @@ class Attendance extends Model
                 $sub->where('clock_in_at', '>=', $now->copy()->subHours($hours))
                     ->orWhere('work_date', $todayDate);
             })
-            ->latest('clock_in_at');
+            ->latest('clock_in_at')
+            ->orderByDesc('id');
     }
 }

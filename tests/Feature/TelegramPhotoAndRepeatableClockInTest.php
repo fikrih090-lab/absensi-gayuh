@@ -401,9 +401,14 @@ class TelegramPhotoAndRepeatableClockInTest extends TestCase
         $this->assertSame(30000.0, (float) $latePenalties->first()->amount);
         $this->assertSame(30, $latePenalties->first()->late_minutes);
 
-        // MissingClockOutService next day marks strictly 1 official record (zero duplicate penalties)
-        $summary = app(MissingClockOutService::class)->process(
+        // MissingClockOutService at 00:10 WIB skips (still inside 18h overtime window from 08:45); at 03:05 WIB marks strictly 1 official record.
+        $midnightSummary = app(MissingClockOutService::class)->process(
             CarbonImmutable::create(2026, 12, 9, 0, 10, 0, 'Asia/Jakarta')
+        );
+        $this->assertSame(0, $midnightSummary['marked']);
+
+        $summary = app(MissingClockOutService::class)->process(
+            CarbonImmutable::create(2026, 12, 9, 3, 5, 0, 'Asia/Jakarta')
         );
         $this->assertSame(1, $summary['marked']);
         $this->assertSame(1, $summary['penalties_recorded']);
