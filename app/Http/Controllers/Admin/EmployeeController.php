@@ -25,7 +25,7 @@ class EmployeeController extends Controller
         $division = trim((string) $request->query('division', ''));
         $role = trim((string) $request->query('role', ''));
 
-        $query = User::query()->with('defaultOffice:id,name')->orderBy('employee_code');
+        $query = User::query()->with(['defaultOffice:id,name', 'secondaryOffice:id,name'])->orderBy('employee_code');
 
         if ($search !== '') {
             $query->where(function ($q) use ($search): void {
@@ -75,6 +75,12 @@ class EmployeeController extends Controller
         $nik = trim((string) ($validated['nik'] ?? ''));
         $phone = trim((string) ($validated['phone'] ?? ''));
 
+        $defaultOfficeId = ! empty($validated['default_office_id']) ? (int) $validated['default_office_id'] : null;
+        $secondaryOfficeId = ! empty($validated['secondary_office_id']) ? (int) $validated['secondary_office_id'] : null;
+        if ($secondaryOfficeId !== null && $secondaryOfficeId === $defaultOfficeId) {
+            $secondaryOfficeId = null;
+        }
+
         User::query()->create([
             'employee_code' => Str::upper(trim($validated['employee_code'])),
             'nik' => $nik !== '' ? $nik : null,
@@ -85,7 +91,8 @@ class EmployeeController extends Controller
             'role' => $validated['role'],
             'division' => trim($validated['division']),
             'base_salary' => round((float) ($validated['base_salary'] ?? 0), 2),
-            'default_office_id' => $validated['default_office_id'] ?? null,
+            'default_office_id' => $defaultOfficeId,
+            'secondary_office_id' => $secondaryOfficeId,
             'is_flexible_location' => $request->boolean('is_flexible_location'),
             'is_active' => $request->boolean('is_active', true),
             'email_verified_at' => now(),
@@ -102,6 +109,12 @@ class EmployeeController extends Controller
         $nik = trim((string) ($validated['nik'] ?? ''));
         $phone = trim((string) ($validated['phone'] ?? ''));
 
+        $defaultOfficeId = ! empty($validated['default_office_id']) ? (int) $validated['default_office_id'] : null;
+        $secondaryOfficeId = ! empty($validated['secondary_office_id']) ? (int) $validated['secondary_office_id'] : null;
+        if ($secondaryOfficeId !== null && $secondaryOfficeId === $defaultOfficeId) {
+            $secondaryOfficeId = null;
+        }
+
         $payload = [
             'employee_code' => Str::upper(trim($validated['employee_code'])),
             'nik' => $nik !== '' ? $nik : null,
@@ -111,7 +124,8 @@ class EmployeeController extends Controller
             'role' => $validated['role'],
             'division' => trim($validated['division']),
             'base_salary' => round((float) ($validated['base_salary'] ?? 0), 2),
-            'default_office_id' => $validated['default_office_id'] ?? null,
+            'default_office_id' => $defaultOfficeId,
+            'secondary_office_id' => $secondaryOfficeId,
             'is_flexible_location' => $request->boolean('is_flexible_location'),
             'is_active' => $request->boolean('is_active'),
         ];

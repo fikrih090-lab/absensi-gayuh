@@ -74,7 +74,12 @@
 
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border text-xs">
                     <div class="flex items-center gap-3">
-                        <span class="font-medium text-ink-muted">{{ $office->users_count }} karyawan</span>
+                        <span class="font-medium text-ink-muted">
+                            {{ $office->users_count }} utama
+                            @if (($office->secondary_users_count ?? 0) > 0)
+                                &middot; {{ $office->secondary_users_count }} lokasi 2
+                            @endif
+                        </span>
                         <a
                             href="https://www.google.com/maps?q={{ $office->latitude }},{{ $office->longitude }}"
                             target="_blank"

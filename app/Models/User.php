@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Collection;
 
 #[Fillable([
     'employee_code',
@@ -24,6 +25,7 @@ use Illuminate\Notifications\Notifiable;
     'division',
     'base_salary',
     'default_office_id',
+    'secondary_office_id',
     'is_flexible_location',
     'is_active',
 ])]
@@ -59,6 +61,29 @@ class User extends Authenticatable
     public function defaultOffice(): BelongsTo
     {
         return $this->belongsTo(OfficeLocation::class, 'default_office_id');
+    }
+
+    /**
+     * @return BelongsTo<OfficeLocation, $this>
+     */
+    public function secondaryOffice(): BelongsTo
+    {
+        return $this->belongsTo(OfficeLocation::class, 'secondary_office_id');
+    }
+
+    /**
+     * Return up to 2 deduplicated active geofence locations assigned to this user.
+     *
+     * @return Collection<int, OfficeLocation>
+     */
+    public function assignedActiveOffices(): Collection
+    {
+        $this->loadMissing(['defaultOffice', 'secondaryOffice']);
+
+        return collect([$this->defaultOffice, $this->secondaryOffice])
+            ->filter(fn (?OfficeLocation $office): bool => $office !== null && $office->is_active)
+            ->unique('id')
+            ->values();
     }
 
     /**

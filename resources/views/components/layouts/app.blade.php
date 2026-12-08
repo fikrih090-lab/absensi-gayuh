@@ -10,6 +10,8 @@ $serverTimestampMs = now()->timestamp * 1000;
 $pendingCount = (int) ($pendingLeavesBadge ?? 0);
 $flaggedCount = (int) ($flaggedBadge ?? 0);
 $activePenaltiesCount = (int) ($activePenaltiesBadge ?? 0);
+$bellItems = is_array($notificationBellItems ?? null) ? $notificationBellItems : [];
+$bellStorageKey = 'absensi_read_notifs_'.($user?->id ?? 'guest');
 
 $initials = collect(explode(' ', trim((string) ($user?->name ?? 'U'))))
 ->filter()
@@ -63,8 +65,8 @@ $navItems = [
 
 <body
     class="min-h-dvh bg-canvas text-ink antialiased selection:bg-accent/40 selection:text-primary-dark"
-    x-data="{ mobileDrawerOpen: false, profileMenuOpen: false }"
-    @keydown.escape.window="mobileDrawerOpen = false; profileMenuOpen = false">
+    x-data="{ mobileDrawerOpen: false, profileMenuOpen: false, notifOpen: false }"
+    @keydown.escape.window="mobileDrawerOpen = false; profileMenuOpen = false; notifOpen = false">
     <a
         href="#main-content"
         class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-xl focus:bg-primary focus:px-4 focus:py-2.5 focus:text-xs focus:font-bold focus:text-white">
@@ -210,22 +212,149 @@ $navItems = [
                     </a>
                     @endif
 
-                    @if ($isManagement)
-                    <a
-                        href="{{ route('admin.leaves.index') }}"
-                        class="relative hidden sm:flex h-11 w-11 items-center justify-center rounded-xl bg-surface-muted border border-border text-primary-dark hover:bg-primary-soft transition"
-                        aria-label="Notifikasi persetujuan cuti dan anomali ({{ $pendingCount + $flaggedCount }})">
-                        <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-                            <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-                        </svg>
-                        @if (($pendingCount + $flaggedCount) > 0)
-                        <span class="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent-strong px-1 text-[10px] font-bold text-white">
-                            {{ $pendingCount + $flaggedCount }}
-                        </span>
-                        @endif
-                    </a>
-                    @endif
+                    <div
+                        class="relative"
+                        x-data="{
+                            storageKey: @js($bellStorageKey),
+                            items: @js($bellItems),
+                            readIds: [],
+                            init() {
+                                try {
+                                    const raw = window.localStorage.getItem(this.storageKey);
+                                    const parsed = raw ? JSON.parse(raw) : [];
+                                    this.readIds = Array.isArray(parsed) ? parsed : [];
+                                } catch {
+                                    this.readIds = [];
+                                }
+                            },
+                            isUnread(id) {
+                                return !this.readIds.includes(id);
+                            },
+                            get unreadCount() {
+                                return this.items.filter((item) => this.isUnread(item.id)).length;
+                            },
+                            markRead(id) {
+                                if (!this.readIds.includes(id)) {
+                                    this.readIds = [...this.readIds, id];
+                                    this.persist();
+                                }
+                            },
+                            markAllRead() {
+                                this.readIds = Array.from(new Set([...this.readIds, ...this.items.map((item) => item.id)]));
+                                this.persist();
+                            },
+                            persist() {
+                                try {
+                                    window.localStorage.setItem(this.storageKey, JSON.stringify(this.readIds.slice(-100)));
+                                } catch {}
+                            }
+                        }"
+                        @click.outside="notifOpen = false">
+                        <button
+                            type="button"
+                            @click="notifOpen = !notifOpen; if (notifOpen) profileMenuOpen = false"
+                            :aria-expanded="notifOpen.toString()"
+                            aria-haspopup="true"
+                            aria-controls="topbar-notification-panel"
+                            aria-label="Buka panel notifikasi"
+                            class="relative flex h-11 w-11 items-center justify-center rounded-xl bg-surface-muted border border-border text-primary-dark hover:bg-primary-soft transition cursor-pointer">
+                            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                            </svg>
+                            <span
+                                x-show="unreadCount > 0"
+                                x-cloak
+                                x-text="unreadCount > 99 ? '99+' : unreadCount"
+                                class="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent-strong px-1 text-[10px] font-bold text-white tabular-nums">
+                                {{ count($bellItems) }}
+                            </span>
+                        </button>
+
+                        <div
+                            id="topbar-notification-panel"
+                            x-show="notifOpen"
+                            x-cloak
+                            role="region"
+                            aria-label="Daftar notifikasi"
+                            class="fixed sm:absolute right-4 left-4 sm:left-auto sm:right-0 top-[72px] sm:top-auto sm:mt-2 sm:w-96 rounded-2xl bg-surface border border-border shadow-float overflow-hidden z-50">
+                            <div class="px-4 py-3 border-b border-border flex items-center justify-between gap-2 bg-surface-muted/70">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <h2 class="text-sm font-bold text-primary-dark truncate">Notifikasi</h2>
+                                    <span
+                                        x-show="unreadCount > 0"
+                                        x-cloak
+                                        class="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-bold text-accent-strong tabular-nums"
+                                        x-text="unreadCount + ' baru'"></span>
+                                </div>
+                                <button
+                                    type="button"
+                                    @click="markAllRead()"
+                                    x-show="unreadCount !== 0"
+                                    x-cloak
+                                    class="min-h-[44px] rounded-lg px-2.5 py-1 text-[11px] font-bold text-primary-dark hover:bg-primary-soft transition cursor-pointer shrink-0">
+                                    Tandai Dibaca
+                                </button>
+                            </div>
+
+                            <div class="max-h-80 overflow-y-auto divide-y divide-border">
+                                <template x-if="items.length === 0">
+                                    <div class="px-4 py-8 text-center space-y-1">
+                                        <p class="text-xs font-bold text-primary-dark">Tidak ada notifikasi baru</p>
+                                        <p class="text-[11px] text-ink-muted">Semua aktivitas absensi dan pengajuan dalam kondisi terkendali.</p>
+                                    </div>
+                                </template>
+
+                                <template x-for="item in items" :key="item.id">
+                                    <a
+                                        :href="item.url"
+                                        @click="markRead(item.id); notifOpen = false"
+                                        class="block px-4 py-3 hover:bg-surface-muted transition"
+                                        :class="isUnread(item.id) ? 'bg-primary-soft/35' : ''">
+                                        <div class="flex items-start justify-between gap-2">
+                                            <div class="flex items-center gap-1.5 min-w-0">
+                                                <span
+                                                    x-show="isUnread(item.id)"
+                                                    class="h-2 w-2 rounded-full bg-accent-strong shrink-0"
+                                                    aria-hidden="true"></span>
+                                                <span
+                                                    class="rounded-md px-1.5 py-0.5 text-[10px] font-bold shrink-0"
+                                                    :class="{
+                                                        'bg-danger-soft text-danger': item.tone === 'danger',
+                                                        'bg-warning-soft text-warning': item.tone === 'warning',
+                                                        'bg-success-soft text-success': item.tone === 'success',
+                                                        'bg-accent-soft text-accent-strong': item.tone === 'accent',
+                                                        'bg-primary-soft text-primary-dark': item.tone === 'info'
+                                                    }"
+                                                    x-text="item.category"></span>
+                                            </div>
+                                            <span class="text-[10px] font-medium text-ink-muted shrink-0 tabular-nums" x-text="item.time_label"></span>
+                                        </div>
+                                        <p class="mt-1 text-xs font-bold text-primary-dark leading-snug" x-text="item.title"></p>
+                                        <p class="mt-0.5 text-[11px] text-ink-muted leading-relaxed" x-text="item.description"></p>
+                                    </a>
+                                </template>
+                            </div>
+
+                            <div class="px-4 py-2.5 border-t border-border bg-surface-muted/50 flex items-center justify-between gap-2 text-[11px] font-bold">
+                                @if ($isManagement)
+                                <a href="{{ route('admin.leaves.index') }}" @click="notifOpen = false" class="text-primary-dark hover:text-accent-strong py-1">
+                                    Manajemen Cuti ({{ $pendingCount }})
+                                </a>
+                                <a href="{{ route('admin.dashboard', ['status' => 'flagged_recent']) }}" @click="notifOpen = false" class="text-primary-dark hover:text-accent-strong py-1">
+                                    Anomali ({{ $flaggedCount }})
+                                </a>
+                                @else
+                                <a href="{{ route('employee.attendance.index') }}" @click="notifOpen = false" class="text-primary-dark hover:text-accent-strong py-1">
+                                    Halaman Absensi
+                                </a>
+                                <a href="{{ route('employee.attendance.history') }}" @click="notifOpen = false" class="text-primary-dark hover:text-accent-strong py-1">
+                                    Riwayat Saya
+                                </a>
+                                @endif
+                            </div>
+                        </div>
+                    </div>
 
                     <div class="relative" @click.outside="profileMenuOpen = false">
                         <button

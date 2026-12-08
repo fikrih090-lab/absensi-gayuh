@@ -50,6 +50,7 @@ class UpdateEmployeeRequest extends FormRequest
             'division' => ['required', 'string', 'max:100'],
             'base_salary' => ['nullable', 'numeric', 'min:0', 'max:999999999999'],
             'default_office_id' => ['nullable', 'exists:office_locations,id'],
+            'secondary_office_id' => ['nullable', 'exists:office_locations,id'],
             'is_flexible_location' => ['nullable', 'boolean'],
             'is_active' => ['nullable', 'boolean'],
         ];

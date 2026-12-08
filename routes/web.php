@@ -102,6 +102,7 @@ Route::middleware(['auth', 'active'])->group(function (): void {
         ->middleware('role:admin,hrd')
         ->group(function (): void {
             Route::get('/dashboard', AdminDashboardController::class)->name('dashboard');
+            Route::get('/dashboard/stat-details', [AdminDashboardController::class, 'statDetails'])->name('dashboard.stat-details');
 
             Route::middleware('role:hrd')->group(function (): void {
                 Route::get('/absensi-saya', [EmployeeAttendanceController::class, 'index'])->name('attendance.self');

@@ -13,7 +13,7 @@ class OfficeLocationController extends Controller
     public function index(): View
     {
         return view('admin.offices.index', [
-            'offices' => OfficeLocation::query()->withCount('users')->orderBy('name')->get(),
+            'offices' => OfficeLocation::query()->withCount(['users', 'secondaryUsers'])->orderBy('name')->get(),
         ]);
     }
 

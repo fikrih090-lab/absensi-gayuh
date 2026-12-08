@@ -25,17 +25,19 @@ class AttendanceController extends Controller
     public function index(Request $request): View
     {
         $user = $request->user();
-        $user->loadMissing('defaultOffice');
+        $user->loadMissing(['defaultOffice', 'secondaryOffice']);
         $now = CarbonImmutable::now(config('app.timezone', 'Asia/Jakarta'));
 
         $openSession = $this->attendanceService->findActiveOpenSession($user, $now);
 
-        $office = null;
+        $allowedOffices = collect();
         try {
-            $office = $openSession?->office ?? $this->attendanceService->resolveOfficeLocation($user);
+            $allowedOffices = $this->attendanceService->resolveAllowedOfficeLocations($user, $openSession);
         } catch (ValidationException) {
-            $office = null;
+            $allowedOffices = collect();
         }
+
+        $office = $allowedOffices->first();
 
         $shiftContext = null;
         try {
@@ -46,8 +48,8 @@ class AttendanceController extends Controller
 
         $activeAttendance = $openSession ?? (
             $shiftContext !== null
-                ? $user->attendances()->with(['office', 'shift'])->forDate($shiftContext['work_date'])->first()
-                : null
+            ? $user->attendances()->with(['office', 'clockOutOffice', 'shift'])->forDate($shiftContext['work_date'])->first()
+            : null
         );
 
         $activeShift = $openSession?->shift ?? $activeAttendance?->shift ?? $shiftContext['shift'] ?? null;
@@ -79,6 +81,7 @@ class AttendanceController extends Controller
             'user' => $user,
             'now' => $now,
             'office' => $office,
+            'allowedOffices' => $allowedOffices,
             'shift' => $activeShift,
             'isDynamicShift' => $isDynamicShift,
             'shiftOptions' => $shiftOptions,
@@ -169,6 +172,11 @@ class AttendanceController extends Controller
                 'clock_out_at' => $attendance->clock_out_at?->format('H:i:s'),
                 'shift_id' => $attendance->shift_id,
                 'shift_name' => $attendance->shift?->name,
+                'office_name' => ($attendance->clockOutOffice ?? $attendance->office)?->name,
+                'clock_in_office_name' => $attendance->office?->name,
+                'clock_out_office_name' => ($attendance->clockOutOffice ?? $attendance->office)?->name,
+                'distance_out_meters' => $attendance->distance_out_meters,
+                'status_label' => 'Absen Pulang Tercatat',
                 'work_duration' => $attendance->formattedWorkDuration(),
                 'photo_out_url' => $attendance->photoOutUrl(),
             ],
@@ -191,6 +199,10 @@ class AttendanceController extends Controller
 
         $recordedAt = $slot === 2 ? $attendance->midnight_check_2_at : $attendance->midnight_check_1_at;
         $lateMinutes = (int) ($slot === 2 ? $attendance->midnight_check_2_late_minutes : $attendance->midnight_check_1_late_minutes);
+        $distanceMeters = $slot === 2 ? $attendance->midnight_check_2_distance_meters : $attendance->midnight_check_1_distance_meters;
+        $checkpointOffice = $slot === 2
+            ? ($attendance->midnightCheck2Office ?? $attendance->office)
+            : ($attendance->midnightCheck1Office ?? $attendance->office);
         $photoUrl = $slot === 2 ? $attendance->photoMidnightCheck2Url() : $attendance->photoMidnightCheck1Url();
         $targets = $request->user()->midnightCheckpointTargets();
         $targetTime = $targets[$slot] ?? '-';
@@ -203,6 +215,8 @@ class AttendanceController extends Controller
                 'target_time' => $targetTime,
                 'recorded_at' => $recordedAt?->format('H:i:s'),
                 'late_minutes' => $lateMinutes,
+                'distance_meters' => $distanceMeters,
+                'office_name' => $checkpointOffice?->name,
                 'penalty_amount' => 0,
                 'shift_name' => $attendance->shift?->name,
                 'photo_url' => $photoUrl,
@@ -224,13 +238,13 @@ class AttendanceController extends Controller
         }
 
         $attendances = $user->attendances()
-            ->with(['user:id,division', 'office:id,name', 'shift:id,name,start_time,end_time,is_overnight'])
+            ->with(['user:id,division', 'office:id,name', 'clockOutOffice:id,name', 'shift:id,name,start_time,end_time,is_overnight'])
             ->betweenDates($selectedMonth->startOfMonth(), $selectedMonth->endOfMonth())
             ->orderByDesc('work_date')
             ->orderByDesc('clock_in_at')
             ->get();
 
-        $totalWorkMinutes = (int) $attendances->sum(fn ($att): int => $att->workDurationMinutes() ?? 0);
+        $totalWorkMinutes = (int) $attendances->sum(fn($att): int => $att->workDurationMinutes() ?? 0);
 
         $isHrd = $user->isHrd();
 
@@ -261,7 +275,7 @@ class AttendanceController extends Controller
         }
 
         if ($minClockOutAt->toDateString() !== $now->toDateString()) {
-            return $minClockOutAt->translatedFormat('d M Y').' '.$minClockOutAt->format('H:i');
+            return $minClockOutAt->translatedFormat('d M Y') . ' ' . $minClockOutAt->format('H:i');
         }
 
         return $minClockOutAt->format('H:i');

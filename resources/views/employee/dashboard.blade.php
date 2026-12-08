@@ -52,11 +52,11 @@
                         <div>
                             <p class="text-xs font-semibold text-white/80">
                                 @if ($todayAttendance?->shift)
-                                    Shift Aktif Tercatat
+                                Shift Aktif Tercatat
                                 @elseif ($isDynamicShift)
-                                    Rekomendasi Shift Saat Ini
+                                Rekomendasi Shift Saat Ini
                                 @else
-                                    Shift Hari Ini
+                                Shift Hari Ini
                                 @endif
                             </p>
                             @if ($activeShift)
@@ -80,31 +80,39 @@
                         <p class="text-[11px] font-semibold text-white/80">Opsi Shift Divisi {{ $user->division }}</p>
                         <div class="grid grid-cols-3 gap-1.5">
                             @foreach ($shiftOptions as $option)
-                            <div @class([
-                                'rounded-xl px-2 py-1.5 text-center border transition',
-                                'bg-accent border-accent text-primary-dark font-bold' => $option['recommended'],
+                            <div @class([ 'rounded-xl px-2 py-1.5 text-center border transition' , 'bg-accent border-accent text-primary-dark font-bold'=> $option['recommended'],
                                 'bg-white/10 border-white/15 text-white/90' => ! $option['recommended'],
-                            ])>
+                                ])>
                                 <span class="block text-[11px] leading-tight">{{ $option['name'] }}</span>
-                                <span @class([
-                                    'block text-[10px] tabular-nums mt-0.5',
-                                    'text-primary-dark/85 font-semibold' => $option['recommended'],
+                                <span @class([ 'block text-[10px] tabular-nums mt-0.5' , 'text-primary-dark/85 font-semibold'=> $option['recommended'],
                                     'text-white/75' => ! $option['recommended'],
-                                ])>{{ str_replace(' (+1 hari)', '+1', $option['time_range']) }}</span>
+                                    ])>{{ str_replace(' (+1 hari)', '+1', $option['time_range']) }}</span>
                             </div>
                             @endforeach
                         </div>
                     </div>
                     @endif
 
-                    <div class="text-xs text-white/90 flex items-center gap-2">
-                        <x-nav-icon name="map-pin" class="h-4 w-4 text-accent shrink-0" aria-hidden="true" />
-                        <span class="truncate">
-                            {{ $user->defaultOffice?->name ?? 'Kantor belum ditetapkan' }}
-                            @if ($user->defaultOffice && ! $user->is_flexible_location)
-                            &middot; Radius {{ $user->defaultOffice->radius_meters }}m
-                            @endif
-                        </span>
+                    <div class="text-xs text-white/90 space-y-1">
+                        <div class="flex items-center gap-2">
+                            <x-nav-icon name="map-pin" class="h-4 w-4 text-accent shrink-0" aria-hidden="true" />
+                            <span class="truncate">
+                                {{ $user->defaultOffice?->name ?? 'Kantor belum ditetapkan' }}
+                                @if ($user->defaultOffice && ! $user->is_flexible_location)
+                                &middot; Radius {{ $user->defaultOffice->radius_meters }}m
+                                @endif
+                            </span>
+                        </div>
+                        @if ($user->secondaryOffice && $user->secondaryOffice->id !== $user->default_office_id)
+                        <div class="flex items-center gap-2 pl-6 text-[11px] text-white/85">
+                            <span class="truncate">
+                                Lokasi 2: {{ $user->secondaryOffice->name }}
+                                @if (! $user->is_flexible_location)
+                                &middot; Radius {{ $user->secondaryOffice->radius_meters }}m
+                                @endif
+                            </span>
+                        </div>
+                        @endif
                     </div>
 
                     <div class="grid grid-cols-2 gap-2 pt-1 text-center">
@@ -141,22 +149,22 @@
         </div>
 
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div class="rounded-2xl bg-surface p-4 border border-border">
+            <a href="{{ route('employee.attendance.history') }}" class="rounded-2xl bg-surface p-4 border border-border hover:border-primary transition block">
                 <p class="text-xs font-semibold text-ink-muted">Hadir Bulan Ini</p>
                 <p class="mt-1.5 text-2xl font-bold text-primary-dark tabular-nums">{{ $monthlySummary['present'] }}</p>
-            </div>
-            <div class="rounded-2xl bg-surface p-4 border border-border">
+            </a>
+            <a href="{{ route('employee.attendance.history') }}" class="rounded-2xl bg-surface p-4 border border-border hover:border-warning transition block">
                 <p class="text-xs font-semibold text-ink-muted">Terlambat</p>
                 <p class="mt-1.5 text-2xl font-bold text-warning tabular-nums">{{ $monthlySummary['late'] }}</p>
-            </div>
-            <div class="rounded-2xl bg-surface p-4 border border-border">
+            </a>
+            <a href="{{ route('employee.attendance.history') }}" class="rounded-2xl bg-surface p-4 border border-border hover:border-primary transition block">
                 <p class="text-xs font-semibold text-ink-muted">Total Menit Telat</p>
                 <p class="mt-1.5 text-2xl font-bold text-primary-dark tabular-nums">{{ $monthlySummary['total_late_minutes'] }} <span class="text-xs font-medium text-ink-muted">mnt</span></p>
-            </div>
-            <div class="rounded-2xl bg-surface p-4 border border-border">
+            </a>
+            <a href="{{ route('employee.leaves.index') }}" class="rounded-2xl bg-surface p-4 border border-border hover:border-accent-strong transition block">
                 <p class="text-xs font-semibold text-ink-muted">Izin Menunggu</p>
                 <p class="mt-1.5 text-2xl font-bold text-accent-strong tabular-nums">{{ $monthlySummary['pending_leaves'] }}</p>
-            </div>
+            </a>
         </div>
 
         <div class="rounded-2xl bg-surface p-5 sm:p-6 border border-border">
@@ -176,8 +184,7 @@
                 <p class="text-xs text-ink-muted">Lakukan absen masuk melalui halaman Absensi untuk mulai mencatat kehadiran.</p>
                 <a
                     href="{{ route('employee.attendance.index') }}"
-                    class="inline-flex items-center justify-center min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2 text-xs font-bold text-white transition"
-                >
+                    class="inline-flex items-center justify-center min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2 text-xs font-bold text-white transition">
                     Buka Halaman Absensi
                 </a>
             </div>

@@ -107,7 +107,7 @@
 
         <div class="rounded-xl bg-primary-soft p-4 text-xs space-y-1.5 text-primary-dark">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <span><strong>Lokasi:</strong> <span x-text="inspected?.office"></span> (Jarak <strong x-text="(inspected?.distance ?? 0) + 'm'"></strong>, Akurasi ±<span x-text="inspected?.accuracy ?? '-'"></span>m)</span>
+                <span><strong>Lokasi Masuk:</strong> <span x-text="inspected?.office"></span> (Jarak <strong x-text="(inspected?.distance ?? 0) + 'm'"></strong>, Akurasi ±<span x-text="inspected?.accuracy ?? '-'"></span>m)</span>
                 <a
                     x-show="inspected?.latIn && inspected?.lngIn"
                     :href="'https://www.google.com/maps?q=' + inspected?.latIn + ',' + inspected?.lngIn"
@@ -117,6 +117,11 @@
                     Buka Google Maps
                 </a>
             </div>
+            <p x-show="inspected?.clockOutOffice">
+                <strong>Lokasi Pulang:</strong>
+                <span x-text="inspected?.clockOutOffice"></span>
+                <span x-show="inspected?.distanceOut !== null && inspected?.distanceOut !== undefined"> (Jarak <strong x-text="inspected?.distanceOut + 'm'"></strong>)</span>
+            </p>
             <p><strong>IP Address:</strong> <span class="tabular-nums" x-text="inspected?.ipAddress || '-'"></span></p>
             <p class="break-all text-xs text-ink-muted"><strong>Perangkat:</strong> <span x-text="inspected?.deviceInfo || '-'"></span></p>
         </div>

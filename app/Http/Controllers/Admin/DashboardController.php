@@ -10,9 +10,11 @@ use App\Models\User;
 use App\Services\AdminBadgeService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
@@ -116,6 +118,117 @@ class DashboardController extends Controller
         ]);
     }
 
+    public function statDetails(Request $request): JsonResponse
+    {
+        $today = CarbonImmutable::now(config('app.timezone', 'Asia/Jakarta'));
+        $selectedDate = $this->parseDate((string) $request->query('date', $today->toDateString()), $today);
+        $selectedDateString = $selectedDate->toDateString();
+        $category = trim((string) $request->query('category', 'present'));
+
+        $items = match ($category) {
+            'present' => Attendance::query()
+                ->with(['user:id,employee_code,name,division', 'office:id,name', 'clockOutOffice:id,name', 'shift:id,name'])
+                ->forDate($selectedDateString)
+                ->whereIn('status', [AttendanceStatus::Present->value, AttendanceStatus::FieldDuty->value])
+                ->orderBy('clock_in_at')
+                ->get()
+                ->map(fn (Attendance $att): array => [
+                    'name' => $att->user?->name ?? '-',
+                    'code' => $att->user?->employee_code ?? '-',
+                    'division' => $att->user?->division ?? '-',
+                    'badge' => $att->status->label(),
+                    'badgeTone' => $att->status === AttendanceStatus::FieldDuty ? 'info' : 'success',
+                    'timeLabel' => ($att->clock_in_at?->format('H:i') ?? '--:--').' - '.($att->clock_out_at?->format('H:i') ?? ($att->is_missing_clock_out ? 'Lupa Pulang' : '--:--')),
+                    'meta' => ($att->shift?->name ? 'Shift '.$att->shift->name : 'Shift -')
+                        .' · '
+                        .($att->office?->name ?? '-')
+                        .($att->clockOutOffice && $att->clockOutOffice->id !== $att->office_id ? ' / Pulang: '.$att->clockOutOffice->name : ''),
+                ])->all(),
+
+            'late' => Attendance::query()
+                ->with(['user:id,employee_code,name,division', 'office:id,name', 'shift:id,name'])
+                ->forDate($selectedDateString)
+                ->where('status', AttendanceStatus::Late->value)
+                ->orderByDesc('late_minutes')
+                ->orderBy('clock_in_at')
+                ->get()
+                ->map(fn (Attendance $att): array => [
+                    'name' => $att->user?->name ?? '-',
+                    'code' => $att->user?->employee_code ?? '-',
+                    'division' => $att->user?->division ?? '-',
+                    'badge' => '+'.$att->late_minutes.' mnt',
+                    'badgeTone' => 'warning',
+                    'timeLabel' => 'Masuk '.($att->clock_in_at?->format('H:i') ?? '--:--').' WIB',
+                    'meta' => ($att->shift?->name ? 'Shift '.$att->shift->name : 'Shift -').' · '.($att->office?->name ?? '-'),
+                ])->all(),
+
+            'on_leave' => LeaveRequest::query()
+                ->with('user:id,employee_code,name,division')
+                ->approved()
+                ->coveringDate($selectedDateString)
+                ->orderBy('start_date')
+                ->get()
+                ->map(fn (LeaveRequest $leave): array => [
+                    'name' => $leave->user?->name ?? '-',
+                    'code' => $leave->user?->employee_code ?? '-',
+                    'division' => $leave->user?->division ?? '-',
+                    'badge' => $leave->type->label(),
+                    'badgeTone' => 'accent',
+                    'timeLabel' => $leave->start_date->format('d M').' - '.$leave->end_date->format('d M Y'),
+                    'meta' => $leave->reason ? Str::limit($leave->reason, 80) : 'Disetujui HRD',
+                ])->all(),
+
+            'not_checked_in' => $this->buildNotCheckedInDetailRows($selectedDateString),
+
+            default => [],
+        };
+
+        return response()->json([
+            'date' => $selectedDateString,
+            'date_label' => $selectedDate->translatedFormat('l, d F Y'),
+            'category' => $category,
+            'count' => count($items),
+            'items' => $items,
+        ]);
+    }
+
+    /**
+     * @return list<array<string, string>>
+     */
+    private function buildNotCheckedInDetailRows(string $selectedDateString): array
+    {
+        $approvedLeaveUserIds = LeaveRequest::query()
+            ->approved()
+            ->coveringDate($selectedDateString)
+            ->distinct()
+            ->pluck('user_id');
+
+        $attendedUserIds = Attendance::query()
+            ->forDate($selectedDateString)
+            ->distinct()
+            ->pluck('user_id');
+
+        $excludedIds = $approvedLeaveUserIds->merge($attendedUserIds)->unique()->values();
+
+        return User::query()
+            ->with(['defaultOffice:id,name', 'secondaryOffice:id,name'])
+            ->active()
+            ->attendanceTracked()
+            ->when($excludedIds->isNotEmpty(), fn (Builder $q) => $q->whereNotIn('id', $excludedIds))
+            ->orderBy('name')
+            ->get(['id', 'employee_code', 'name', 'division', 'default_office_id', 'secondary_office_id'])
+            ->map(fn (User $emp): array => [
+                'name' => $emp->name,
+                'code' => $emp->employee_code,
+                'division' => $emp->division,
+                'badge' => 'Belum Absen',
+                'badgeTone' => 'muted',
+                'timeLabel' => 'Belum tercatat',
+                'meta' => ($emp->defaultOffice?->name ?? 'Kantor belum diatur')
+                    .($emp->secondaryOffice ? ' / '.$emp->secondaryOffice->name : ''),
+            ])->all();
+    }
+
     private function parseDate(string $value, CarbonImmutable $fallback): CarbonImmutable
     {
         try {
@@ -136,7 +249,7 @@ class DashboardController extends Controller
         string $statusFilter
     ) {
         $query = Attendance::query()
-            ->with(['user:id,employee_code,name,division', 'office:id,name', 'shift:id,name,start_time,end_time,is_overnight'])
+            ->with(['user:id,employee_code,name,division', 'office:id,name', 'clockOutOffice:id,name', 'shift:id,name,start_time,end_time,is_overnight'])
             ->latest('clock_in_at')
             ->orderByDesc('id');
 
@@ -151,6 +264,8 @@ class DashboardController extends Controller
                 $query->flagged();
             } elseif ($statusFilter === 'missing_clock_out') {
                 $query->missingClockOut();
+            } elseif ($statusFilter === 'present_all') {
+                $query->whereIn('status', [AttendanceStatus::Present->value, AttendanceStatus::FieldDuty->value]);
             } elseif (in_array($statusFilter, AttendanceStatus::values(), true)) {
                 $query->where('status', $statusFilter);
             }

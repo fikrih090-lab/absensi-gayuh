@@ -31,6 +31,7 @@ class AttendanceReportService
             ->with([
                 'user:id,employee_code,name,division',
                 'office:id,name',
+                'clockOutOffice:id,name',
                 'shift:id,name,start_time,end_time,is_overnight',
                 'penalties' => fn ($q) => $q
                     ->where('is_waived', false)

@@ -32,9 +32,10 @@ class EnsureUserHasRole
                 ->withErrors(['email' => 'Akun Anda sedang dinonaktifkan. Silakan hubungi HRD atau Admin.']);
         }
 
-        $userRole = $user->role?->value;
+        $userRole = $user->role?->value !== null ? strtolower($user->role->value) : null;
+        $normalizedRoles = array_map(static fn (string $role): string => strtolower(trim($role)), $roles);
 
-        if ($userRole === null || ! in_array($userRole, $roles, true)) {
+        if ($userRole === null || ! in_array($userRole, $normalizedRoles, true)) {
             abort(403, 'Anda tidak memiliki izin untuk mengakses halaman ini.');
         }
 

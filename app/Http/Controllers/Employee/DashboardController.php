@@ -20,7 +20,10 @@ class DashboardController extends Controller
     public function __invoke(Request $request): View
     {
         $user = $request->user();
-        $user->loadMissing('defaultOffice:id,name,radius_meters');
+        $user->loadMissing([
+            'defaultOffice:id,name,radius_meters',
+            'secondaryOffice:id,name,radius_meters',
+        ]);
 
         $today = CarbonImmutable::now(config('app.timezone', 'Asia/Jakarta'));
         $isDynamicShift = $user->hasDynamicShiftRotation();

@@ -111,6 +111,9 @@
                             <td class="px-5 py-4">
                                 <p class="font-bold text-primary-dark">{{ $att->work_date->translatedFormat('d M Y') }}</p>
                                 <p class="text-xs text-ink-muted">{{ $att->shift?->name ?? '-' }} &middot; {{ $att->office?->name ?? '-' }}</p>
+                                @if ($att->clockOutOffice && $att->clockOutOffice->id !== $att->office_id)
+                                <p class="text-[11px] font-semibold text-accent-strong">Pulang: {{ $att->clockOutOffice->name }}</p>
+                                @endif
                             </td>
                             <td class="px-5 py-4 tabular-nums">
                                 <p class="font-bold text-primary-dark">{{ $att->clock_in_at?->format('H:i') ?? '--:--' }}</p>
@@ -196,6 +199,9 @@
                         <div>
                             <p class="text-sm font-bold text-primary-dark">{{ $att->work_date->translatedFormat('l, d M Y') }}</p>
                             <p class="text-xs text-ink-muted">{{ $att->shift?->name ?? '-' }} &middot; {{ $att->office?->name ?? '-' }}</p>
+                            @if ($att->clockOutOffice && $att->clockOutOffice->id !== $att->office_id)
+                            <p class="text-[11px] font-semibold text-accent-strong">Pulang: {{ $att->clockOutOffice->name }}</p>
+                            @endif
                         </div>
                         <div class="flex flex-wrap justify-end gap-1">
                             <x-status-badge :status="$att->status" />

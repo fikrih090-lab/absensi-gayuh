@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'user_id',
     'office_id',
+    'clock_out_office_id',
     'shift_id',
     'work_date',
     'clock_in_at',
@@ -31,16 +32,19 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'midnight_check_1_lat',
     'midnight_check_1_lng',
     'midnight_check_1_distance_meters',
+    'midnight_check_1_office_id',
     'midnight_check_1_photo_path',
     'midnight_check_1_late_minutes',
     'midnight_check_2_at',
     'midnight_check_2_lat',
     'midnight_check_2_lng',
     'midnight_check_2_distance_meters',
+    'midnight_check_2_office_id',
     'midnight_check_2_photo_path',
     'midnight_check_2_late_minutes',
     'lat_out',
     'lng_out',
+    'distance_out_meters',
     'photo_out_path',
     'late_minutes',
     'status',
@@ -81,6 +85,7 @@ class Attendance extends Model
             'midnight_check_2_late_minutes' => 'integer',
             'lat_out' => 'decimal:8',
             'lng_out' => 'decimal:8',
+            'distance_out_meters' => 'integer',
             'late_minutes' => 'integer',
             'status' => AttendanceStatus::class,
             'is_flagged' => 'boolean',
@@ -101,6 +106,30 @@ class Attendance extends Model
     public function office(): BelongsTo
     {
         return $this->belongsTo(OfficeLocation::class, 'office_id');
+    }
+
+    /**
+     * @return BelongsTo<OfficeLocation, $this>
+     */
+    public function clockOutOffice(): BelongsTo
+    {
+        return $this->belongsTo(OfficeLocation::class, 'clock_out_office_id');
+    }
+
+    /**
+     * @return BelongsTo<OfficeLocation, $this>
+     */
+    public function midnightCheck1Office(): BelongsTo
+    {
+        return $this->belongsTo(OfficeLocation::class, 'midnight_check_1_office_id');
+    }
+
+    /**
+     * @return BelongsTo<OfficeLocation, $this>
+     */
+    public function midnightCheck2Office(): BelongsTo
+    {
+        return $this->belongsTo(OfficeLocation::class, 'midnight_check_2_office_id');
     }
 
     /**
@@ -277,12 +306,16 @@ class Attendance extends Model
     public function scopeOpenWithinHours(Builder $query, int $hours = 16, ?CarbonInterface $referenceTime = null): Builder
     {
         $now = $referenceTime ?? now();
+        $todayDate = $now->toDateString();
 
         return $query
             ->whereNotNull('clock_in_at')
             ->whereNull('clock_out_at')
             ->where('is_missing_clock_out', false)
-            ->where('clock_in_at', '>=', $now->copy()->subHours($hours))
+            ->where(function (Builder $sub) use ($now, $hours, $todayDate): void {
+                $sub->where('clock_in_at', '>=', $now->copy()->subHours($hours))
+                    ->orWhere('work_date', $todayDate);
+            })
             ->latest('clock_in_at');
     }
 }

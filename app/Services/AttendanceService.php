@@ -69,7 +69,7 @@ class AttendanceService
             ->with('shift')
             ->whereIn('work_date', [$yesterdayDate, $todayDate])
             ->get()
-            ->keyBy(fn ($schedule): string => $schedule->work_date->toDateString());
+            ->keyBy(fn($schedule): string => $schedule->work_date->toDateString());
 
         $yesterdaySchedule = $schedules->get($yesterdayDate);
 
@@ -138,7 +138,7 @@ class AttendanceService
             ->get();
 
         $namedRotational = $allShifts
-            ->filter(fn (Shift $shift): bool => preg_match('/\b(pagi|siang|malam)\b/i', (string) $shift->name) === 1)
+            ->filter(fn(Shift $shift): bool => preg_match('/\b(pagi|siang|malam)\b/i', (string) $shift->name) === 1)
             ->values();
 
         if ($namedRotational->isNotEmpty()) {
@@ -146,7 +146,7 @@ class AttendanceService
         }
 
         $nonRegular = $allShifts
-            ->filter(fn (Shift $shift): bool => strtolower(trim((string) $shift->name)) !== 'reguler')
+            ->filter(fn(Shift $shift): bool => strtolower(trim((string) $shift->name)) !== 'reguler')
             ->values();
 
         return $this->cachedRotationalShifts = ($nonRegular->isNotEmpty() ? $nonRegular : $allShifts->values());
@@ -180,7 +180,7 @@ class AttendanceService
         $candidates = $this->buildDynamicShiftCandidates($rotationalShifts, $moment);
 
         if ($recommendedShiftId === null) {
-            $inWindowCandidates = $candidates->filter(fn (array $candidate): bool => $candidate['is_within_window']);
+            $inWindowCandidates = $candidates->filter(fn(array $candidate): bool => $candidate['is_within_window']);
             $pool = $inWindowCandidates->isNotEmpty() ? $inWindowCandidates : $candidates;
             $recommended = $pool
                 ->sortBy([
@@ -194,7 +194,7 @@ class AttendanceService
 
         return $rotationalShifts->map(function (Shift $shift) use ($candidates, $recommendedShiftId): array {
             $withinWindow = $candidates->contains(
-                fn (array $candidate): bool => $candidate['shift']->id === $shift->id && $candidate['is_within_window']
+                fn(array $candidate): bool => $candidate['shift']->id === $shift->id && $candidate['is_within_window']
             );
 
             return [
@@ -258,7 +258,7 @@ class AttendanceService
         }
 
         $candidates = $this->buildDynamicShiftCandidates($rotationalShifts, $moment);
-        $inWindowCandidates = $candidates->filter(fn (array $candidate): bool => $candidate['is_within_window']);
+        $inWindowCandidates = $candidates->filter(fn(array $candidate): bool => $candidate['is_within_window']);
         $pool = $inWindowCandidates->isNotEmpty() ? $inWindowCandidates : $candidates;
 
         $selected = $pool
@@ -320,20 +320,32 @@ class AttendanceService
     public function findActiveOpenSession(User $user, ?CarbonInterface $now = null): ?Attendance
     {
         return $user->attendances()
-            ->with(['office', 'shift'])
+            ->with(['office', 'clockOutOffice', 'shift'])
             ->openWithinHours(self::OVERNIGHT_WINDOW_HOURS, $now ?? now())
             ->first();
     }
 
     /**
+     * Resolve all active allowed geofence locations for the user (up to 2 assigned locations, falling back to first active office).
+     *
+     * @return Collection<int, OfficeLocation>
+     *
      * @throws ValidationException
      */
-    public function resolveOfficeLocation(User $user): OfficeLocation
+    public function resolveAllowedOfficeLocations(User $user, ?Attendance $openAttendance = null): Collection
     {
-        $user->loadMissing('defaultOffice');
+        $offices = $user->assignedActiveOffices();
 
-        if ($user->defaultOffice !== null && $user->defaultOffice->is_active) {
-            return $user->defaultOffice;
+        if ($openAttendance !== null) {
+            $openAttendance->loadMissing('office');
+            $sessionOffice = $openAttendance->office;
+            if ($sessionOffice !== null && $sessionOffice->is_active && ! $offices->contains('id', $sessionOffice->id)) {
+                $offices->push($sessionOffice);
+            }
+        }
+
+        if ($offices->isNotEmpty()) {
+            return $offices->values();
         }
 
         $fallbackOffice = OfficeLocation::query()->active()->orderBy('id')->first();
@@ -344,7 +356,15 @@ class AttendanceService
             ]);
         }
 
-        return $fallbackOffice;
+        return collect([$fallbackOffice]);
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    public function resolveOfficeLocation(User $user): OfficeLocation
+    {
+        return $this->resolveAllowedOfficeLocations($user)->first();
     }
 
     public function resolveMinimumClockOutAt(Attendance $attendance): ?CarbonImmutable
@@ -367,7 +387,7 @@ class AttendanceService
     {
         $timezone = config('app.timezone', 'Asia/Jakarta');
         $actualClockIn = CarbonImmutable::instance($clockInAt)->setTimezone($timezone);
-        $shiftStartAt = CarbonImmutable::parse($workDate.' '.$shift->start_time, $timezone);
+        $shiftStartAt = CarbonImmutable::parse($workDate . ' ' . $shift->start_time, $timezone);
 
         if ($actualClockIn->lessThanOrEqualTo($shiftStartAt)) {
             return 0;
@@ -400,14 +420,21 @@ class AttendanceService
     ): Attendance {
         $now = CarbonImmutable::instance($serverNow ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
 
+        if (! $user->canPerformAttendance()) {
+            throw ValidationException::withMessages([
+                'attendance' => 'Akun Anda tidak memiliki akses untuk melakukan absensi.',
+            ]);
+        }
+
         $this->assertAcceptableAccuracy($accuracy);
 
-        $office = $this->resolveOfficeLocation($user);
-        $geofence = $this->geofenceService->evaluate($user, $office, $latitude, $longitude);
+        $allowedOffices = $this->resolveAllowedOfficeLocations($user);
+        $geofence = $this->geofenceService->evaluateMultiple($user, $allowedOffices, $latitude, $longitude);
+        $office = $geofence['office'];
 
         if (! $geofence['allowed']) {
             throw ValidationException::withMessages([
-                'location' => "Anda berada {$geofence['distance_meters']} meter dari {$office->name} (maksimal radius {$geofence['radius_meters']} meter). Absensi ditolak.",
+                'location' => $this->formatGeofenceRejectionMessage($geofence['candidates'], 'Absensi ditolak.'),
             ]);
         }
 
@@ -481,12 +508,14 @@ class AttendanceService
 
                     $updatePayload = [
                         'office_id' => $office->id,
+                        'clock_out_office_id' => null,
                         'shift_id' => $shift->id,
                         'clock_in_at' => $now,
                         'clock_in_count' => $nextAttempt,
                         'clock_out_at' => null,
                         'lat_out' => null,
                         'lng_out' => null,
+                        'distance_out_meters' => null,
                         'photo_out_path' => null,
                         'is_missing_clock_out' => false,
                         'lat_in' => $latitude,
@@ -508,12 +537,14 @@ class AttendanceService
                             'midnight_check_1_lat' => null,
                             'midnight_check_1_lng' => null,
                             'midnight_check_1_distance_meters' => null,
+                            'midnight_check_1_office_id' => null,
                             'midnight_check_1_photo_path' => null,
                             'midnight_check_1_late_minutes' => 0,
                             'midnight_check_2_at' => null,
                             'midnight_check_2_lat' => null,
                             'midnight_check_2_lng' => null,
                             'midnight_check_2_distance_meters' => null,
+                            'midnight_check_2_office_id' => null,
                             'midnight_check_2_photo_path' => null,
                             'midnight_check_2_late_minutes' => 0,
                         ]);
@@ -596,6 +627,12 @@ class AttendanceService
     ): Attendance {
         $now = CarbonImmutable::instance($serverNow ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
 
+        if (! $user->canPerformAttendance()) {
+            throw ValidationException::withMessages([
+                'attendance' => 'Akun Anda tidak memiliki akses untuk melakukan absensi pulang.',
+            ]);
+        }
+
         $this->assertAcceptableAccuracy($accuracy);
 
         $openAttendance = $this->findActiveOpenSession($user, $now);
@@ -608,19 +645,28 @@ class AttendanceService
 
         $this->assertMinimumClockOutTimeReached($openAttendance, $now);
 
-        $office = $openAttendance->office ?? $this->resolveOfficeLocation($user);
-        $geofence = $this->geofenceService->evaluate($user, $office, $latitude, $longitude);
+        $allowedOffices = $this->resolveAllowedOfficeLocations($user, $openAttendance);
+        $geofence = $this->geofenceService->evaluateMultiple($user, $allowedOffices, $latitude, $longitude);
+        $clockOutOffice = $geofence['office'];
 
         if (! $geofence['allowed']) {
             throw ValidationException::withMessages([
-                'location' => "Anda berada {$geofence['distance_meters']} meter dari {$office->name} (maksimal radius {$geofence['radius_meters']} meter). Absen pulang ditolak.",
+                'location' => $this->formatGeofenceRejectionMessage($geofence['candidates'], 'Absen pulang ditolak.'),
             ]);
         }
 
         $storedPhotoPath = $this->photoService->store($photo, $now, $clientStamped);
 
         try {
-            $completed = DB::transaction(function () use ($openAttendance, $now, $latitude, $longitude, $storedPhotoPath): Attendance {
+            $completed = DB::transaction(function () use (
+                $openAttendance,
+                $clockOutOffice,
+                $geofence,
+                $now,
+                $latitude,
+                $longitude,
+                $storedPhotoPath
+            ): Attendance {
                 $locked = Attendance::query()->whereKey($openAttendance->id)->lockForUpdate()->firstOrFail();
 
                 if ($locked->clock_out_at !== null) {
@@ -636,13 +682,15 @@ class AttendanceService
                 }
 
                 $locked->update([
+                    'clock_out_office_id' => $clockOutOffice->id,
                     'clock_out_at' => $now,
                     'lat_out' => $latitude,
                     'lng_out' => $longitude,
+                    'distance_out_meters' => $geofence['distance_meters'],
                     'photo_out_path' => $storedPhotoPath,
                 ]);
 
-                return $locked->fresh(['user', 'office', 'shift']);
+                return $locked->fresh(['user', 'office', 'clockOutOffice', 'shift']);
             });
 
             $this->telegramNotificationService->dispatchAttendanceNotification($completed, 'clock_out');
@@ -799,12 +847,13 @@ class AttendanceService
             ]);
         }
 
-        $office = $openAttendance->office ?? $this->resolveOfficeLocation($user);
-        $geofence = $this->geofenceService->evaluate($user, $office, $latitude, $longitude);
+        $allowedOffices = $this->resolveAllowedOfficeLocations($user, $openAttendance);
+        $geofence = $this->geofenceService->evaluateMultiple($user, $allowedOffices, $latitude, $longitude);
+        $checkpointOffice = $geofence['office'];
 
         if (! $geofence['allowed']) {
             throw ValidationException::withMessages([
-                'location' => "Anda berada {$geofence['distance_meters']} meter dari {$office->name} (maksimal radius {$geofence['radius_meters']} meter). Absen Tengah Malam ditolak.",
+                'location' => $this->formatGeofenceRejectionMessage($geofence['candidates'], 'Absen Tengah Malam ditolak.'),
             ]);
         }
 
@@ -817,6 +866,7 @@ class AttendanceService
         try {
             $updated = DB::transaction(function () use (
                 $openAttendance,
+                $checkpointOffice,
                 $slot,
                 $now,
                 $latitude,
@@ -854,11 +904,12 @@ class AttendanceService
                     "midnight_check_{$slot}_lat" => $latitude,
                     "midnight_check_{$slot}_lng" => $longitude,
                     "midnight_check_{$slot}_distance_meters" => $geofence['distance_meters'],
+                    "midnight_check_{$slot}_office_id" => $checkpointOffice->id,
                     "midnight_check_{$slot}_photo_path" => $storedPhotoPath,
                     "midnight_check_{$slot}_late_minutes" => $checkpointLateMinutes,
                 ]);
 
-                return $locked->fresh(['user', 'office', 'shift']);
+                return $locked->fresh(['user', 'office', 'clockOutOffice', 'midnightCheck1Office', 'midnightCheck2Office', 'shift']);
             });
 
             $this->telegramNotificationService->dispatchAttendanceNotification($updated, "midnight_check_{$slot}");
@@ -869,6 +920,25 @@ class AttendanceService
 
             throw $exception;
         }
+    }
+
+    /**
+     * @param  list<array{office: OfficeLocation, distance_meters: int, radius_meters: int, within_radius: bool}>  $candidates
+     */
+    private function formatGeofenceRejectionMessage(array $candidates, string $suffix): string
+    {
+        if (count($candidates) === 1) {
+            $only = $candidates[0];
+
+            return "Anda berada {$only['distance_meters']} meter dari {$only['office']->name} (maksimal radius {$only['radius_meters']} meter). {$suffix}";
+        }
+
+        $details = array_map(
+            static fn(array $item): string => "{$item['office']->name}: {$item['distance_meters']}m (maks {$item['radius_meters']}m)",
+            $candidates
+        );
+
+        return 'Anda berada di luar radius semua lokasi yang diizinkan (' . implode('; ', $details) . "). {$suffix}";
     }
 
     /**
@@ -884,8 +954,8 @@ class AttendanceService
 
         $shiftName = $attendance->shift?->name ?? 'kerja';
         $scheduleLabel = $minClockOutAt->toDateString() !== $now->toDateString()
-            ? $minClockOutAt->translatedFormat('d M Y').' pukul '.$minClockOutAt->format('H:i').' WIB'
-            : 'pukul '.$minClockOutAt->format('H:i').' WIB';
+            ? $minClockOutAt->translatedFormat('d M Y') . ' pukul ' . $minClockOutAt->format('H:i') . ' WIB'
+            : 'pukul ' . $minClockOutAt->format('H:i') . ' WIB';
 
         throw ValidationException::withMessages([
             'attendance' => "Belum waktunya absen pulang. Jam pulang Shift {$shiftName} adalah {$scheduleLabel}.",
@@ -1002,7 +1072,7 @@ class AttendanceService
     {
         if ($accuracy > self::MAX_ACCURACY_METERS) {
             throw ValidationException::withMessages([
-                'accuracy' => 'Akurasi GPS terlalu rendah ('.round($accuracy).' meter, maksimal 100 meter). Pindah ke area terbuka lalu muat ulang lokasi.',
+                'accuracy' => 'Akurasi GPS terlalu rendah (' . round($accuracy) . ' meter, maksimal 100 meter). Pindah ke area terbuka lalu muat ulang lokasi.',
             ]);
         }
     }

@@ -74,7 +74,14 @@ function register(Alpine) {
         hasMidnightDivision: Boolean(config.hasMidnightDivision),
         midnightTargets: config.midnightTargets || null,
         midnightCheckpoints: config.midnightCheckpoints || null,
+        activeClockInAt: config.activeClockInAt || null,
+        activeClockOutAt: config.activeClockOutAt || null,
+        activeClockOutOfficeName: config.activeClockOutOfficeName || null,
+        offices: Array.isArray(config.offices) && config.offices.length > 0
+            ? config.offices
+            : (config.office ? [config.office] : []),
         office: config.office,
+        officeEvaluations: [],
         clockInUrl: config.clockInUrl,
         clockOutUrl: config.clockOutUrl,
         midnightCheckUrl: config.midnightCheckUrl || null,
@@ -187,6 +194,34 @@ function register(Alpine) {
                 return false;
             }
             return this.distanceMeters <= Number(this.office.radiusMeters);
+        },
+
+        get cameraSubmitHint() {
+            if (this.submitting || this.canSubmit) {
+                return null;
+            }
+            if (this.cameraStatus !== 'ready') {
+                return 'Menunggu kamera aktif...';
+            }
+            if (this.gpsStatus === 'loading' || this.gpsStatus === 'idle') {
+                return 'Mengunci koordinat GPS...';
+            }
+            if (this.gpsStatus === 'rejected' || this.gpsStatus === 'error') {
+                return this.gpsError || 'GPS belum valid. Tutup kamera lalu tekan Perbarui GPS.';
+            }
+            if (!this.locationAllowed) {
+                return this.offices.length > 1
+                    ? 'Posisi Anda berada di luar radius semua lokasi kantor yang diizinkan.'
+                    : `Posisi Anda di luar radius ${this.office?.name || 'kantor'}.`;
+            }
+            if (this.selectedAction === 'clock_out' && !this.canSelectClockOut) {
+                return `Belum waktunya pulang (dibuka mulai ${this.minClockOutLabel} WIB).`;
+            }
+            return 'Pastikan kamera dan GPS siap sebelum mengambil foto.';
+        },
+
+        officeEvaluationById(officeId) {
+            return this.officeEvaluations.find((item) => Number(item.id) === Number(officeId)) || null;
         },
 
         get selectedShift() {
@@ -673,7 +708,32 @@ function register(Alpine) {
                     this.longitude = lng;
                     this.accuracy = Math.round(acc * 10) / 10;
 
-                    if (this.office) {
+                    if (this.offices.length > 0) {
+                        const evaluations = this.offices.map((loc) => {
+                            const dist = haversineDistanceMeters(
+                                lat,
+                                lng,
+                                Number(loc.latitude),
+                                Number(loc.longitude)
+                            );
+                            return {
+                                ...loc,
+                                distanceMeters: dist,
+                                withinRadius: dist <= Number(loc.radiusMeters),
+                            };
+                        });
+
+                        const sorted = [...evaluations].sort((a, b) => {
+                            if (a.withinRadius !== b.withinRadius) {
+                                return a.withinRadius ? -1 : 1;
+                            }
+                            return a.distanceMeters - b.distanceMeters;
+                        });
+
+                        this.officeEvaluations = evaluations;
+                        this.office = sorted[0];
+                        this.distanceMeters = sorted[0].distanceMeters;
+                    } else if (this.office) {
                         this.distanceMeters = haversineDistanceMeters(
                             lat,
                             lng,
@@ -965,6 +1025,9 @@ function register(Alpine) {
                 if (action === 'clock_in') {
                     this.hasOpenSession = true;
                     this.sessionState = 'clock_out';
+                    this.activeClockInAt = payload?.data?.clock_in_at || this.activeClockInAt;
+                    this.activeClockOutAt = null;
+                    this.activeClockOutOfficeName = null;
                     if (payload?.data?.clock_in_count) {
                         this.clockInCount = Number(payload.data.clock_in_count);
                     }
@@ -992,6 +1055,9 @@ function register(Alpine) {
                 } else {
                     this.hasOpenSession = false;
                     this.sessionState = 'completed';
+                    this.activeClockInAt = payload?.data?.clock_in_at || this.activeClockInAt;
+                    this.activeClockOutAt = payload?.data?.clock_out_at || this.activeClockOutAt;
+                    this.activeClockOutOfficeName = payload?.data?.clock_out_office_name || payload?.data?.office_name || this.office?.name || null;
                     this.minClockOutTimestampMs = null;
                     this.minClockOutLabel = null;
                     this.midnightCheckpoints = null;

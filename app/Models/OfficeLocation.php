@@ -44,6 +44,14 @@ class OfficeLocation extends Model
     }
 
     /**
+     * @return HasMany<User, $this>
+     */
+    public function secondaryUsers(): HasMany
+    {
+        return $this->hasMany(User::class, 'secondary_office_id');
+    }
+
+    /**
      * @return HasMany<Attendance, $this>
      */
     public function attendances(): HasMany

@@ -14,6 +14,7 @@
                 division: '',
                 base_salary: 0,
                 default_office_id: '',
+                secondary_office_id: '',
                 is_flexible_location: false,
                 is_active: true
             },
@@ -29,6 +30,7 @@
                     division: user.division,
                     base_salary: Number(user.base_salary || 0),
                     default_office_id: user.default_office_id ? String(user.default_office_id) : '',
+                    secondary_office_id: user.secondary_office_id ? String(user.secondary_office_id) : '',
                     is_flexible_location: Boolean(user.is_flexible_location),
                     is_active: Boolean(user.is_active),
                 };
@@ -101,7 +103,7 @@
                             <th class="px-5 py-3.5 font-bold">Karyawan &amp; NIK</th>
                             <th class="px-4 py-3.5 font-bold">No. Telepon &amp; Gaji</th>
                             <th class="px-4 py-3.5 font-bold">Role &amp; Divisi</th>
-                            <th class="px-4 py-3.5 font-bold">Kantor Default</th>
+                            <th class="px-4 py-3.5 font-bold">Lokasi Absen (1 &amp; 2)</th>
                             <th class="px-4 py-3.5 font-bold">Lokasi Fleksibel</th>
                             <th class="px-4 py-3.5 font-bold">Status</th>
                             <th class="px-5 py-3.5 font-bold text-right">Aksi</th>
@@ -122,6 +124,7 @@
                                     'division' => $emp->division,
                                     'base_salary' => (float) $emp->base_salary,
                                     'default_office_id' => $emp->default_office_id,
+                                    'secondary_office_id' => $emp->secondary_office_id,
                                     'is_flexible_location' => $emp->is_flexible_location,
                                     'is_active' => $emp->is_active,
                                 ];
@@ -146,7 +149,10 @@
                                     <p class="text-xs text-ink-muted mt-1">{{ $emp->division }}</p>
                                 </td>
                                 <td class="px-4 py-4 text-xs font-medium text-ink-muted">
-                                    {{ $emp->defaultOffice?->name ?? '-' }}
+                                    <p class="font-semibold text-primary-dark">{{ $emp->defaultOffice?->name ?? '-' }}</p>
+                                    @if ($emp->secondaryOffice && $emp->secondaryOffice->id !== $emp->default_office_id)
+                                        <p class="text-[11px] text-accent-strong font-semibold mt-0.5">Lokasi 2: {{ $emp->secondaryOffice->name }}</p>
+                                    @endif
                                 </td>
                                 <td class="px-4 py-4">
                                     @if ($canManageTarget)
@@ -283,14 +289,25 @@
                             <input id="create-salary" type="number" name="base_salary" inputmode="numeric" min="0" step="1" value="{{ old('base_salary', 0) }}" placeholder="Contoh: 5500000" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2.5 text-sm text-ink tabular-nums">
                         </div>
                     </div>
-                    <div>
-                        <label for="create-office" class="block font-bold text-primary-dark mb-1">Kantor Default</label>
-                        <select id="create-office" name="default_office_id" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2.5 text-sm text-ink">
-                            <option value="">Pilih kantor</option>
-                            @foreach ($offices as $office)
-                                <option value="{{ $office->id }}">{{ $office->name }}</option>
-                            @endforeach
-                        </select>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label for="create-office" class="block font-bold text-primary-dark mb-1">Lokasi Kantor 1 (Utama)</label>
+                            <select id="create-office" name="default_office_id" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2.5 text-sm text-ink">
+                                <option value="">Pilih kantor utama</option>
+                                @foreach ($offices as $office)
+                                    <option value="{{ $office->id }}">{{ $office->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div>
+                            <label for="create-secondary-office" class="block font-bold text-primary-dark mb-1">Lokasi Kantor 2 (Opsional)</label>
+                            <select id="create-secondary-office" name="secondary_office_id" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2.5 text-sm text-ink">
+                                <option value="">Tidak ada lokasi kedua</option>
+                                @foreach ($offices as $office)
+                                    <option value="{{ $office->id }}">{{ $office->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
                     </div>
                     <div class="flex flex-wrap items-center gap-5 pt-1">
                         <label class="inline-flex items-center gap-2 min-h-[44px] cursor-pointer">
@@ -366,14 +383,25 @@
                             <input id="edit-salary" type="number" name="base_salary" x-model="editForm.base_salary" inputmode="numeric" min="0" step="1" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2.5 text-sm text-ink tabular-nums">
                         </div>
                     </div>
-                    <div>
-                        <label for="edit-office" class="block font-bold text-primary-dark mb-1">Kantor Default</label>
-                        <select id="edit-office" name="default_office_id" x-model="editForm.default_office_id" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2.5 text-sm text-ink">
-                            <option value="">Pilih kantor</option>
-                            @foreach ($offices as $office)
-                                <option value="{{ $office->id }}">{{ $office->name }}</option>
-                            @endforeach
-                        </select>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label for="edit-office" class="block font-bold text-primary-dark mb-1">Lokasi Kantor 1 (Utama)</label>
+                            <select id="edit-office" name="default_office_id" x-model="editForm.default_office_id" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2.5 text-sm text-ink">
+                                <option value="">Pilih kantor utama</option>
+                                @foreach ($offices as $office)
+                                    <option value="{{ $office->id }}">{{ $office->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div>
+                            <label for="edit-secondary-office" class="block font-bold text-primary-dark mb-1">Lokasi Kantor 2 (Opsional)</label>
+                            <select id="edit-secondary-office" name="secondary_office_id" x-model="editForm.secondary_office_id" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2.5 text-sm text-ink">
+                                <option value="">Tidak ada lokasi kedua</option>
+                                @foreach ($offices as $office)
+                                    <option value="{{ $office->id }}">{{ $office->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
                     </div>
                     <div class="flex flex-wrap items-center gap-5 pt-1">
                         <label class="inline-flex items-center gap-2 min-h-[44px] cursor-pointer">
