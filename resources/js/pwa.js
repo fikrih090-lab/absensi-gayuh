@@ -3,14 +3,36 @@ const DISMISS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 let deferredInstallPrompt = null;
 
-function detectIosSafari(isStandalone) {
+function detectIosDevice() {
     const ua = window.navigator.userAgent || '';
-    const isIosDevice =
-        /iPad|iPhone|iPod/.test(ua) ||
-        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const isSafariEngine = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
 
-    return isIosDevice && isSafariEngine && !isStandalone;
+    return (
+        /iPad|iPhone|iPod/.test(ua) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    );
+}
+
+function detectIosBrowserType() {
+    const ua = window.navigator.userAgent || '';
+
+    if (/CriOS/.test(ua)) {
+        return 'chrome';
+    }
+    if (/EdgiOS/.test(ua)) {
+        return 'edge';
+    }
+    if (/FxiOS/.test(ua)) {
+        return 'firefox';
+    }
+    if (/Safari/.test(ua)) {
+        return 'safari';
+    }
+
+    return 'other';
+}
+
+function detectIosInstallable(isStandalone) {
+    return detectIosDevice() && !isStandalone;
 }
 
 export function registerPwa(Alpine) {
@@ -25,14 +47,17 @@ export function registerPwa(Alpine) {
     const initialStandalone =
         window.matchMedia('(display-mode: standalone)').matches ||
         window.navigator.standalone === true;
-    const initialIosSafari = detectIosSafari(initialStandalone);
+    const initialIosInstallable = detectIosInstallable(initialStandalone);
+    const initialIosBrowser = detectIosDevice() ? detectIosBrowserType() : null;
 
     Alpine.store('pwa', {
         isStandalone: initialStandalone,
         canNativeInstall: Boolean(deferredInstallPrompt),
-        isIosSafari: initialIosSafari,
+        isIosSafari: initialIosInstallable,
+        isIosDevice: initialIosInstallable,
+        iosBrowser: initialIosBrowser,
         get canInstall() {
-            return !this.isStandalone && (this.canNativeInstall || this.isIosSafari);
+            return !this.isStandalone && (this.canNativeInstall || this.isIosDevice);
         },
     });
 
@@ -76,7 +101,11 @@ export function registerPwa(Alpine) {
         },
 
         get isIosSafari() {
-            return this.$store.pwa.isIosSafari;
+            return this.$store.pwa.isIosDevice;
+        },
+
+        get isIosChrome() {
+            return this.$store.pwa.iosBrowser === 'chrome';
         },
 
         get showBanner() {
@@ -100,7 +129,7 @@ export function registerPwa(Alpine) {
                 return;
             }
 
-            if (store.isIosSafari) {
+            if (store.isIosDevice) {
                 this.iosGuideOpen = true;
             }
         },

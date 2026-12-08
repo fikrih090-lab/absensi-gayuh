@@ -23,8 +23,8 @@
                 alt="Ikon Aplikasi Absensi GayuhNet"
                 class="h-11 w-11 rounded-xl bg-white p-1 shrink-0 object-contain">
             <div class="min-w-0 flex-1">
-                <p class="text-sm font-bold leading-snug">Pasang Aplikasi Absensi</p>
-                <p class="text-xs text-white/85 mt-0.5 leading-relaxed" x-text="isIosSafari ? 'Tambahkan ke Layar Utama iPhone agar tampil penuh seperti aplikasi.' : 'Install di layar utama HP untuk akses absensi lebih cepat.'"></p>
+                <p class="text-sm font-bold leading-snug" x-text="isIosSafari ? 'Install di iPhone / iOS' : 'Pasang Aplikasi Absensi'">Pasang Aplikasi Absensi</p>
+                <p class="text-xs text-white/85 mt-0.5 leading-relaxed" x-text="isIosSafari ? 'Tambahkan ke Layar Utama iPhone (Add to Home Screen) agar tampil layar penuh seperti aplikasi.' : 'Install di layar utama HP untuk akses absensi lebih cepat.'"></p>
             </div>
             <button
                 type="button"
@@ -48,7 +48,7 @@
                 type="button"
                 @click="triggerInstall()"
                 class="min-h-[44px] rounded-xl bg-accent hover:bg-accent-hover px-4 py-2 text-xs font-bold text-primary-dark transition cursor-pointer">
-                <span x-text="isIosSafari ? 'Cara Pasang di iOS' : 'Install Sekarang'"></span>
+                <span x-text="isIosSafari ? 'Install di iPhone / iOS' : 'Install Sekarang'">Install Sekarang</span>
             </button>
         </div>
     </div>
@@ -65,12 +65,12 @@
             <div class="flex items-start justify-between gap-3">
                 <div class="flex items-center gap-3">
                     <img
-                        src="{{ asset('icons/icon-192x192.png') }}"
+                        src="{{ asset('apple-touch-icon.png?v=3') }}"
                         alt="Ikon Absensi GayuhNet"
                         class="h-11 w-11 rounded-xl border border-border bg-white p-1 object-contain shrink-0">
                     <div>
-                        <h3 id="ios-pwa-guide-title" class="text-base font-bold text-primary-dark">Pasang di iPhone / iPad</h3>
-                        <p class="text-xs text-ink-muted">Gunakan browser Safari untuk mode layar penuh</p>
+                        <h3 id="ios-pwa-guide-title" class="text-base font-bold text-primary-dark">Install di iPhone / iOS</h3>
+                        <p class="text-xs text-ink-muted" x-text="isIosChrome ? 'Safari & Chrome iOS mendukung Tambah ke Layar Utama' : 'Pasang lewat Safari atau Chrome iOS untuk mode layar penuh'"></p>
                     </div>
                 </div>
                 <button
@@ -87,25 +87,44 @@
             <ol class="mt-4 space-y-3 text-xs text-ink">
                 <li class="flex items-start gap-3 rounded-xl bg-surface-muted p-3 border border-border">
                     <span class="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-white shrink-0">1</span>
-                    <div>
-                        <p class="font-bold text-primary-dark">Ketuk tombol Bagikan (Share)</p>
-                        <p class="text-ink-muted mt-0.5">Ikon kotak dengan panah ke atas di bilah bawah browser Safari.</p>
+                    <div class="flex-1 min-w-0">
+                        <p class="font-bold text-primary-dark flex items-center gap-1.5">
+                            <span>Ketuk ikon Bagikan (Share)</span>
+                            <svg class="h-4 w-4 text-primary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <path d="M12 3v12M7 8l5-5 5 5" />
+                                <path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
+                            </svg>
+                        </p>
+                        <p class="text-ink-muted mt-0.5" x-text="isIosChrome ? 'Di Chrome iOS, ikon Share berada di pojok kanan atas bilah alamat.' : 'Di Safari, ikon kotak dengan panah ke atas berada di bilah bawah layar.'"></p>
                     </div>
                 </li>
                 <li class="flex items-start gap-3 rounded-xl bg-surface-muted p-3 border border-border">
                     <span class="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-white shrink-0">2</span>
-                    <div>
-                        <p class="font-bold text-primary-dark">Pilih "Tambah ke Layar Utama"</p>
-                        <p class="text-ink-muted mt-0.5">Gulir daftar opsi ke bawah, ketuk <strong>Add to Home Screen</strong>, lalu tekan <strong>Tambah</strong>.</p>
+                    <div class="flex-1 min-w-0">
+                        <p class="font-bold text-primary-dark">Pilih "Add to Home Screen" (Tambah ke Layar Utama)</p>
+                        <p class="text-ink-muted mt-0.5">Gulir daftar opsi ke bawah lalu ketuk ikon <strong>+ Tambah ke Layar Utama</strong>.</p>
+                    </div>
+                </li>
+                <li class="flex items-start gap-3 rounded-xl bg-surface-muted p-3 border border-border">
+                    <span class="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-white shrink-0">3</span>
+                    <div class="flex-1 min-w-0">
+                        <p class="font-bold text-primary-dark">Ketuk "Tambah" (Add)</p>
+                        <p class="text-ink-muted mt-0.5">Aplikasi <strong>Absensi GayuhNet</strong> akan muncul di Layar Utama iPhone Anda dalam mode layar penuh.</p>
                     </div>
                 </li>
             </ol>
 
-            <div class="mt-5 flex justify-end">
+            <div class="mt-5 flex items-center gap-2">
+                <button
+                    type="button"
+                    @click="dismiss(); iosGuideOpen = false"
+                    class="flex-1 min-h-[44px] rounded-xl bg-surface-muted hover:bg-border/60 border border-border px-4 py-2.5 text-xs font-bold text-ink transition cursor-pointer">
+                    Jangan Tampilkan Lagi
+                </button>
                 <button
                     type="button"
                     @click="iosGuideOpen = false"
-                    class="w-full min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2.5 text-xs font-bold text-white transition cursor-pointer">
+                    class="flex-1 min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2.5 text-xs font-bold text-white transition cursor-pointer">
                     Mengerti
                 </button>
             </div>

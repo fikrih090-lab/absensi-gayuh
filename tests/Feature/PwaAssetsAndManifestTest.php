@@ -76,8 +76,13 @@ class PwaAssetsAndManifestTest extends TestCase
             ->assertSee('rel="manifest"', false)
             ->assertSee('manifest.webmanifest', false)
             ->assertSee('name="theme-color" content="#4A5578"', false)
+            ->assertSee('name="mobile-web-app-capable" content="yes"', false)
             ->assertSee('name="apple-mobile-web-app-capable" content="yes"', false)
+            ->assertSee('name="apple-mobile-web-app-status-bar-style" content="black-translucent"', false)
+            ->assertSee('name="apple-mobile-web-app-title" content="Absensi GayuhNet"', false)
             ->assertSee('apple-touch-icon.png', false)
+            ->assertSee('Install di iPhone / iOS')
+            ->assertSee('Add to Home Screen')
             ->assertSee('Pasang Aplikasi Absensi');
 
         $office = OfficeLocation::factory()->create();
@@ -89,9 +94,16 @@ class PwaAssetsAndManifestTest extends TestCase
             ->assertSee('rel="manifest"', false)
             ->assertSee('manifest.webmanifest', false)
             ->assertSee('name="apple-mobile-web-app-capable" content="yes"', false)
+            ->assertSee('name="apple-mobile-web-app-status-bar-style" content="black-translucent"', false)
             ->assertSee('apple-touch-icon.png', false)
+            ->assertSee('Install di iPhone / iOS')
             ->assertSee('Pasang Aplikasi (PWA)')
             ->assertSee('Pasang Aplikasi Absensi');
+
+        // Ensure JS detection covers both Safari and Chrome iOS (CriOS) when not standalone
+        $pwaJs = (string) file_get_contents(resource_path('js/pwa.js'));
+        $this->assertStringContainsString('CriOS', $pwaJs);
+        $this->assertStringContainsString('window.navigator.standalone === true', $pwaJs);
     }
 
     public function test_pwa_shortcuts_route_each_role_without_forbidden_errors(): void

@@ -309,6 +309,9 @@
             if ($att->is_flagged && $att->flag_reason) {
             $pdfNotes[] = $att->flag_reason;
             }
+            if ($att->notes) {
+            $pdfNotes[] = $att->notes;
+            }
             $pdfRowPenalty = (float) $att->penalties->sum('amount');
             $pdfRowLeaveDeduct = (int) $att->penalties->sum('leave_deduction_days');
             @endphp

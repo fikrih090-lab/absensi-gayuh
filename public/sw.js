@@ -1,10 +1,11 @@
-const CACHE_VERSION = 'absensi-gayuhnet-v3';
+const CACHE_VERSION = 'absensi-gayuhnet-v4';
 const OFFLINE_URL = '/offline.html';
 
 const PRECACHE_ASSETS = [
     OFFLINE_URL,
     '/manifest.webmanifest',
     '/favicon-32x32.png',
+    '/apple-touch-icon.png',
     '/icons/icon-192x192.png',
     '/icons/icon-512x512.png',
     '/images/logo-gayuh.webp',

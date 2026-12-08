@@ -139,7 +139,7 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
             $penaltyAmount,
             $leaveDeductionDays,
             $row->is_flagged ? 'YA' : 'TIDAK',
-            $row->flag_reason ?? '-',
+            $row->flag_reason ?? ($row->notes ?? '-'),
         ];
     }
 

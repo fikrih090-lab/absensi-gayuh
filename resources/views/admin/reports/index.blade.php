@@ -1,5 +1,59 @@
 <x-layouts.app title="Rekap & Export Laporan">
-    <div x-data="{ tab: 'summary' }" class="space-y-6">
+    <div
+        x-data="{
+            tab: @js(request()->query('tab') === 'detail' ? 'detail' : 'summary'),
+            createOpen: false,
+            editOpen: false,
+            deleteOpen: false,
+            clearAllOpen: false,
+            clearKeywordExpected: @js($clearConfirmationKeyword ?? 'KONFIRMASI HAPUS'),
+            editForm: {
+                id: null,
+                updateUrl: '',
+                employeeName: '',
+                employeeCode: '',
+                workDateLabel: '',
+                shiftId: '',
+                officeId: '',
+                clockInTime: '',
+                clockOutTime: '',
+                status: 'present',
+                lateMinutes: 0,
+                notes: '',
+            },
+            deleteTarget: {
+                id: null,
+                deleteUrl: '',
+                employeeName: '',
+                workDateLabel: '',
+                shiftName: '',
+                clockInLabel: '-',
+                clockOutLabel: '-',
+            },
+            clearForm: {
+                scope: 'filtered',
+                confirmIrreversible: false,
+                confirmKeyword: '',
+            },
+            openEdit(payload) {
+                this.editForm = Object.assign({}, this.editForm, payload);
+                this.editOpen = true;
+            },
+            openDelete(payload) {
+                this.deleteTarget = Object.assign({}, this.deleteTarget, payload);
+                this.deleteOpen = true;
+            },
+            openClearAll() {
+                this.clearForm = { scope: 'filtered', confirmIrreversible: false, confirmKeyword: '' };
+                this.clearAllOpen = true;
+            },
+            get canSubmitClearAll() {
+                return Boolean(this.clearForm.confirmIrreversible)
+                    && String(this.clearForm.confirmKeyword || '').trim().toUpperCase() === this.clearKeywordExpected;
+            },
+        }"
+        @keydown.escape.window="createOpen = false; editOpen = false; deleteOpen = false; clearAllOpen = false"
+        class="space-y-6">
         <div class="rounded-2xl bg-surface p-5 border border-border space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -10,6 +64,20 @@
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
+                    @if ($canManageReports ?? false)
+                    <button
+                        type="button"
+                        @click="createOpen = true"
+                        class="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-accent hover:bg-accent-hover px-4 py-2.5 text-xs font-bold text-primary-dark transition cursor-pointer">
+                        <span>+ Tambah Data Rekap</span>
+                    </button>
+                    <button
+                        type="button"
+                        @click="openClearAll()"
+                        class="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-danger-soft hover:bg-danger text-danger hover:text-white border border-danger/30 px-4 py-2.5 text-xs font-bold transition cursor-pointer">
+                        <span>Clear All Data</span>
+                    </button>
+                    @endif
                     <a
                         href="{{ route('admin.reports.export.excel', request()->query()) }}"
                         class="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-success hover:opacity-90 px-4 py-2.5 text-xs font-bold text-white transition">
@@ -216,6 +284,9 @@
                                 <th class="px-3 py-3.5 font-bold">Status</th>
                                 <th class="px-3 py-3.5 font-bold text-right">Denda (Rp)</th>
                                 <th class="px-4 py-3.5 font-bold">Catatan</th>
+                                @if ($canManageReports ?? false)
+                                <th class="px-4 py-3.5 font-bold text-right">Aksi</th>
+                                @endif
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-border tabular-nums">
@@ -308,13 +379,59 @@
                                     if ($att->is_flagged) {
                                     $notes[] = $att->flag_reason;
                                     }
+                                    if ($att->notes) {
+                                    $notes[] = $att->notes;
+                                    }
                                     @endphp
                                     {{ $notes !== [] ? implode('; ', $notes) : ($att->distance_in_meters !== null ? $att->distance_in_meters.'m' : '-') }}
                                 </td>
+                                @if ($canManageReports ?? false)
+                                @php
+                                $editPayload = [
+                                    'id' => $att->id,
+                                    'updateUrl' => route('admin.reports.records.update', $att),
+                                    'employeeName' => $att->user?->name ?? '-',
+                                    'employeeCode' => $att->user?->employee_code ?? '-',
+                                    'workDateLabel' => $att->work_date->translatedFormat('d M Y'),
+                                    'shiftId' => (string) ($att->shift_id ?? ''),
+                                    'officeId' => (string) ($att->office_id ?? ''),
+                                    'clockInTime' => $att->clock_in_at?->format('H:i') ?? '',
+                                    'clockOutTime' => $rowClockOutAt?->format('H:i') ?? '',
+                                    'status' => $att->status->value,
+                                    'lateMinutes' => (int) ($att->late_minutes ?? 0),
+                                    'notes' => (string) ($att->notes ?? ''),
+                                ];
+                                $deletePayload = [
+                                    'id' => $att->id,
+                                    'deleteUrl' => route('admin.reports.records.destroy', $att),
+                                    'employeeName' => ($att->user?->name ?? '-').' ('.($att->user?->employee_code ?? '-').')',
+                                    'workDateLabel' => $att->work_date->translatedFormat('d M Y'),
+                                    'shiftName' => $att->shift?->name ?? '-',
+                                    'clockInLabel' => $att->clock_in_at?->format('H:i') ?? '-',
+                                    'clockOutLabel' => $rowClockOutAt?->format('H:i') ?? '-',
+                                ];
+                                @endphp
+                                <td class="px-4 py-3 text-right whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1.5">
+                                        <button
+                                            type="button"
+                                            @click="openEdit(@js($editPayload))"
+                                            class="min-h-[36px] rounded-lg bg-primary-soft hover:bg-primary text-primary-dark hover:text-white px-3 py-1.5 text-[11px] font-bold transition cursor-pointer">
+                                            Edit
+                                        </button>
+                                        <button
+                                            type="button"
+                                            @click="openDelete(@js($deletePayload))"
+                                            class="min-h-[36px] rounded-lg bg-danger-soft hover:bg-danger text-danger hover:text-white px-3 py-1.5 text-[11px] font-bold transition cursor-pointer">
+                                            Hapus
+                                        </button>
+                                    </div>
+                                </td>
+                                @endif
                             </tr>
                             @empty
                             <tr>
-                                <td colspan="12" class="px-4 py-8 text-center text-sm text-ink-muted">
+                                <td colspan="{{ ($canManageReports ?? false) ? 13 : 12 }}" class="px-4 py-8 text-center text-sm text-ink-muted">
                                     Belum ada catatan log kehadiran pada rentang tanggal ini.
                                 </td>
                             </tr>
@@ -330,5 +447,7 @@
                 @endif
             </div>
         </div>
+
+        @include('admin.reports.partials.crud-modals')
     </div>
 </x-layouts.app>

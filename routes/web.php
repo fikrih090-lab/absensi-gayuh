@@ -155,6 +155,12 @@ Route::middleware(['auth', 'active'])->group(function (): void {
             Route::post('/denda/{attendancePenalty}/waive', [AdminPenaltyController::class, 'waive'])->name('penalties.waive');
 
             Route::get('/laporan', [AdminReportController::class, 'index'])->name('reports.index');
+            Route::post('/laporan/records', [AdminReportController::class, 'store'])->name('reports.records.store');
+            Route::put('/laporan/records/{attendance}', [AdminReportController::class, 'update'])->name('reports.records.update');
+            Route::delete('/laporan/records/{attendance}', [AdminReportController::class, 'destroy'])->name('reports.records.destroy');
+            Route::delete('/laporan/clear-all', [AdminReportController::class, 'clearAll'])
+                ->middleware('throttle:10,1')
+                ->name('reports.clear-all');
             Route::get('/laporan/export/excel', [AdminReportController::class, 'exportExcel'])
                 ->middleware('throttle:10,1')
                 ->name('reports.export.excel');

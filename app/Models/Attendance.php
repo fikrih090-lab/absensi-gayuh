@@ -54,6 +54,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'ip_address',
     'is_flagged',
     'flag_reason',
+    'notes',
 ])]
 class Attendance extends Model
 {

@@ -172,6 +172,13 @@ class User extends Authenticatable
         return $this->role?->isManagement() ?? false;
     }
 
+    public function canManageAttendanceReports(): bool
+    {
+        $normalizedRole = strtolower(trim((string) ($this->role?->value ?? '')));
+
+        return in_array($normalizedRole, [UserRole::Admin->value, UserRole::Hrd->value], true);
+    }
+
     public function canPerformAttendance(): bool
     {
         return $this->role?->canPerformAttendance() ?? false;
