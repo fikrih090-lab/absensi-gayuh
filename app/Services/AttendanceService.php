@@ -69,7 +69,7 @@ class AttendanceService
             ->with('shift')
             ->whereIn('work_date', [$yesterdayDate, $todayDate])
             ->get()
-            ->keyBy(fn($schedule): string => $schedule->work_date->toDateString());
+            ->keyBy(fn ($schedule): string => $schedule->work_date->toDateString());
 
         $yesterdaySchedule = $schedules->get($yesterdayDate);
 
@@ -138,7 +138,7 @@ class AttendanceService
             ->get();
 
         $namedRotational = $allShifts
-            ->filter(fn(Shift $shift): bool => preg_match('/\b(pagi|siang|malam)\b/i', (string) $shift->name) === 1)
+            ->filter(fn (Shift $shift): bool => $shift->isOvernightShift() || preg_match('/(pagi|siang|sore|malam|night)/i', trim((string) $shift->name)) === 1)
             ->values();
 
         if ($namedRotational->isNotEmpty()) {
@@ -146,7 +146,7 @@ class AttendanceService
         }
 
         $nonRegular = $allShifts
-            ->filter(fn(Shift $shift): bool => strtolower(trim((string) $shift->name)) !== 'reguler')
+            ->filter(fn (Shift $shift): bool => strtolower(trim((string) $shift->name)) !== 'reguler')
             ->values();
 
         return $this->cachedRotationalShifts = ($nonRegular->isNotEmpty() ? $nonRegular : $allShifts->values());
@@ -162,6 +162,7 @@ class AttendanceService
      *     time_range: string,
      *     late_tolerance_minutes: int,
      *     is_overnight: bool,
+     *     is_night: bool,
      *     within_window: bool,
      *     recommended: bool
      * }>
@@ -180,7 +181,7 @@ class AttendanceService
         $candidates = $this->buildDynamicShiftCandidates($rotationalShifts, $moment);
 
         if ($recommendedShiftId === null) {
-            $inWindowCandidates = $candidates->filter(fn(array $candidate): bool => $candidate['is_within_window']);
+            $inWindowCandidates = $candidates->filter(fn (array $candidate): bool => $candidate['is_within_window']);
             $pool = $inWindowCandidates->isNotEmpty() ? $inWindowCandidates : $candidates;
             $recommended = $pool
                 ->sortBy([
@@ -194,7 +195,7 @@ class AttendanceService
 
         return $rotationalShifts->map(function (Shift $shift) use ($candidates, $recommendedShiftId): array {
             $withinWindow = $candidates->contains(
-                fn(array $candidate): bool => $candidate['shift']->id === $shift->id && $candidate['is_within_window']
+                fn (array $candidate): bool => $candidate['shift']->id === $shift->id && $candidate['is_within_window']
             );
 
             return [
@@ -203,6 +204,7 @@ class AttendanceService
                 'time_range' => $shift->formattedTimeRange(),
                 'late_tolerance_minutes' => $shift->late_tolerance_minutes,
                 'is_overnight' => $shift->isOvernightShift(),
+                'is_night' => $shift->isNightShift(),
                 'within_window' => $withinWindow,
                 'recommended' => $shift->id === $recommendedShiftId,
             ];
@@ -258,7 +260,7 @@ class AttendanceService
         }
 
         $candidates = $this->buildDynamicShiftCandidates($rotationalShifts, $moment);
-        $inWindowCandidates = $candidates->filter(fn(array $candidate): bool => $candidate['is_within_window']);
+        $inWindowCandidates = $candidates->filter(fn (array $candidate): bool => $candidate['is_within_window']);
         $pool = $inWindowCandidates->isNotEmpty() ? $inWindowCandidates : $candidates;
 
         $selected = $pool
@@ -387,7 +389,7 @@ class AttendanceService
     {
         $timezone = config('app.timezone', 'Asia/Jakarta');
         $actualClockIn = CarbonImmutable::instance($clockInAt)->setTimezone($timezone);
-        $shiftStartAt = CarbonImmutable::parse($workDate . ' ' . $shift->start_time, $timezone);
+        $shiftStartAt = CarbonImmutable::parse($workDate.' '.$shift->start_time, $timezone);
 
         if ($actualClockIn->lessThanOrEqualTo($shiftStartAt)) {
             return 0;
@@ -934,11 +936,11 @@ class AttendanceService
         }
 
         $details = array_map(
-            static fn(array $item): string => "{$item['office']->name}: {$item['distance_meters']}m (maks {$item['radius_meters']}m)",
+            static fn (array $item): string => "{$item['office']->name}: {$item['distance_meters']}m (maks {$item['radius_meters']}m)",
             $candidates
         );
 
-        return 'Anda berada di luar radius semua lokasi yang diizinkan (' . implode('; ', $details) . "). {$suffix}";
+        return 'Anda berada di luar radius semua lokasi yang diizinkan ('.implode('; ', $details)."). {$suffix}";
     }
 
     /**
@@ -954,8 +956,8 @@ class AttendanceService
 
         $shiftName = $attendance->shift?->name ?? 'kerja';
         $scheduleLabel = $minClockOutAt->toDateString() !== $now->toDateString()
-            ? $minClockOutAt->translatedFormat('d M Y') . ' pukul ' . $minClockOutAt->format('H:i') . ' WIB'
-            : 'pukul ' . $minClockOutAt->format('H:i') . ' WIB';
+            ? $minClockOutAt->translatedFormat('d M Y').' pukul '.$minClockOutAt->format('H:i').' WIB'
+            : 'pukul '.$minClockOutAt->format('H:i').' WIB';
 
         throw ValidationException::withMessages([
             'attendance' => "Belum waktunya absen pulang. Jam pulang Shift {$shiftName} adalah {$scheduleLabel}.",
@@ -1072,7 +1074,7 @@ class AttendanceService
     {
         if ($accuracy > self::MAX_ACCURACY_METERS) {
             throw ValidationException::withMessages([
-                'accuracy' => 'Akurasi GPS terlalu rendah (' . round($accuracy) . ' meter, maksimal 100 meter). Pindah ke area terbuka lalu muat ulang lokasi.',
+                'accuracy' => 'Akurasi GPS terlalu rendah ('.round($accuracy).' meter, maksimal 100 meter). Pindah ke area terbuka lalu muat ulang lokasi.',
             ]);
         }
     }

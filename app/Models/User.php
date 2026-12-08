@@ -174,19 +174,44 @@ class User extends Authenticatable
         return $this->role?->canRequestAnnualLeave() ?? false;
     }
 
+    public function normalizedDivision(): string
+    {
+        return strtolower(trim((string) $this->division));
+    }
+
     public function hasDynamicShiftRotation(): bool
     {
-        return preg_match('/\b(noc|admin(?:istrasi)?|help\s*desk)\b/i', trim((string) $this->division)) === 1;
+        if ($this->isNocDivision() || $this->isHelpdeskDivision()) {
+            return true;
+        }
+
+        $normalized = $this->normalizedDivision();
+
+        return preg_match('/(?:^|[^a-z])admin(?:istrasi)?(?:[^a-z]|$)/', $normalized) === 1;
     }
 
     public function isNocDivision(): bool
     {
-        return preg_match('/\bnoc\b/i', trim((string) $this->division)) === 1;
+        $normalized = $this->normalizedDivision();
+
+        if ($normalized === '') {
+            return false;
+        }
+
+        return preg_match('/(?:^|[^a-z])noc(?:[^a-z]|$)/', $normalized) === 1;
     }
 
     public function isHelpdeskDivision(): bool
     {
-        return preg_match('/\bhelp\s*desk\b/i', trim((string) $this->division)) === 1;
+        $normalized = $this->normalizedDivision();
+
+        if ($normalized === '') {
+            return false;
+        }
+
+        $lettersOnly = preg_replace('/[^a-z]+/', '', $normalized) ?? '';
+
+        return str_contains($lettersOnly, 'helpdesk');
     }
 
     public function hasMidnightCheckpoints(): bool

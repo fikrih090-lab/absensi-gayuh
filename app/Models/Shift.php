@@ -55,7 +55,13 @@ class Shift extends Model
 
     public function isNightShift(): bool
     {
-        return $this->isOvernightShift() || stripos(trim((string) $this->name), 'malam') !== false;
+        if ($this->isOvernightShift()) {
+            return true;
+        }
+
+        $normalizedName = strtolower(trim((string) $this->name));
+
+        return preg_match('/(malam|night)/', $normalizedName) === 1;
     }
 
     /**

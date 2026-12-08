@@ -250,13 +250,34 @@ function register(Alpine) {
         get isSelectedShiftNight() {
             if (this.isDynamicShift && this.selectedShift) {
                 return Boolean(
-                    this.selectedShift.is_overnight ||
-                        String(this.selectedShift.name || '')
-                            .toLowerCase()
-                            .includes('malam')
+                    this.selectedShift.is_night ||
+                        this.selectedShift.is_overnight ||
+                        /(malam|night)/i.test(String(this.selectedShift.name || ''))
                 );
             }
             return this.activeShiftIsNight;
+        },
+
+        get nightShiftOption() {
+            if (!this.shiftOptions.length) {
+                return null;
+            }
+            return (
+                this.shiftOptions.find((option) =>
+                    Boolean(
+                        option.is_night ||
+                            option.is_overnight ||
+                            /(malam|night)/i.test(String(option.name || ''))
+                    )
+                ) || null
+            );
+        },
+
+        selectNightShift() {
+            const night = this.nightShiftOption;
+            if (night && !this.submitting) {
+                this.selectedShiftId = Number(night.id);
+            }
         },
 
         get showMidnightSlots() {
@@ -1040,7 +1061,9 @@ function register(Alpine) {
                     if (payload?.data?.shift_range) {
                         this.activeShiftRange = payload.data.shift_range;
                     }
-                    if (typeof payload?.data?.is_overnight === 'boolean') {
+                    if (typeof payload?.data?.is_night === 'boolean') {
+                        this.activeShiftIsNight = payload.data.is_night;
+                    } else if (typeof payload?.data?.is_overnight === 'boolean') {
                         this.activeShiftIsNight = payload.data.is_overnight;
                     }
                     if (payload?.data?.min_clock_out_timestamp_ms) {

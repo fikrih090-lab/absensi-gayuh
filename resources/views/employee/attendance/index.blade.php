@@ -148,6 +148,24 @@
                     </template>
                 </div>
 
+                <div
+                    x-show="hasMidnightDivision && !showMidnightSlots && !hasOpenSession && nightShiftOption"
+                    x-cloak
+                    class="rounded-xl bg-primary-soft/70 border border-primary/25 px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2.5">
+                    <div class="min-w-0">
+                        <p class="font-bold text-primary-dark">Mode Absen Tengah Malam (Shift Malam)</p>
+                        <p class="text-ink-muted mt-0.5">
+                            Target <strong class="text-primary-dark tabular-nums" x-text="midnightTargetTime(1) + ' & ' + midnightTargetTime(2) + ' WIB'"></strong> (bebas denda). Pilih Shift Malam jika Anda bertugas malam ini.
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        @click="selectNightShift()"
+                        class="min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-3.5 py-2 text-xs font-bold text-white transition cursor-pointer shrink-0">
+                        Pilih Shift Malam
+                    </button>
+                </div>
+
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Pilih jenis absensi sebelum menyalakan kamera">
                     <button
                         type="button"

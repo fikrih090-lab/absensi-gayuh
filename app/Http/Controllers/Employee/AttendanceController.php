@@ -52,9 +52,14 @@ class AttendanceController extends Controller
             : null
         );
 
-        $activeShift = $openSession?->shift ?? $activeAttendance?->shift ?? $shiftContext['shift'] ?? null;
-
         $isDynamicShift = $user->hasDynamicShiftRotation();
+
+        // Always prioritize the active open attendance's shift; otherwise use the current time-based shift context
+        // for dynamic shift users so a completed daytime shift does not lock out Night Shift selection.
+        $activeShift = $openSession?->shift
+            ?? ($isDynamicShift ? ($shiftContext['shift'] ?? $activeAttendance?->shift) : ($activeAttendance?->shift ?? $shiftContext['shift']))
+            ?? null;
+
         $shiftOptions = $isDynamicShift
             ? $this->attendanceService->getDynamicShiftOptionsForMoment($now, $activeShift?->id)
             : [];
@@ -73,7 +78,9 @@ class AttendanceController extends Controller
             ? $this->attendanceService->resolveMinimumClockOutAt($openSession)
             : null;
         $minClockOutLabel = $this->formatClockOutLabel($minClockOutAt, $now);
-        $midnightCheckpointPayload = $this->buildMidnightCheckpointPayload($user, $openSession);
+        $checkpointAttendance = $openSession
+            ?? ($activeAttendance !== null && $activeAttendance->requiresMidnightCheckpoints() ? $activeAttendance : null);
+        $midnightCheckpointPayload = $this->buildMidnightCheckpointPayload($user, $checkpointAttendance);
 
         $isHrd = $user->isHrd();
 
@@ -143,6 +150,7 @@ class AttendanceController extends Controller
                 'shift_name' => $attendance->shift?->name,
                 'shift_range' => $attendance->shift?->formattedTimeRange(),
                 'is_overnight' => $attendance->shift?->isOvernightShift() ?? false,
+                'is_night' => $attendance->shift?->isNightShift() ?? false,
                 'min_clock_out_timestamp_ms' => $minClockOutAt !== null ? $minClockOutAt->timestamp * 1000 : null,
                 'min_clock_out_label' => $this->formatClockOutLabel($minClockOutAt, $now),
                 'midnight_checkpoints' => $this->buildMidnightCheckpointPayload($request->user(), $attendance),
@@ -244,7 +252,7 @@ class AttendanceController extends Controller
             ->orderByDesc('clock_in_at')
             ->get();
 
-        $totalWorkMinutes = (int) $attendances->sum(fn($att): int => $att->workDurationMinutes() ?? 0);
+        $totalWorkMinutes = (int) $attendances->sum(fn ($att): int => $att->workDurationMinutes() ?? 0);
 
         $isHrd = $user->isHrd();
 
@@ -275,7 +283,7 @@ class AttendanceController extends Controller
         }
 
         if ($minClockOutAt->toDateString() !== $now->toDateString()) {
-            return $minClockOutAt->translatedFormat('d M Y') . ' ' . $minClockOutAt->format('H:i');
+            return $minClockOutAt->translatedFormat('d M Y').' '.$minClockOutAt->format('H:i');
         }
 
         return $minClockOutAt->format('H:i');

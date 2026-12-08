@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'absensi-gayuhnet-v2';
+const CACHE_VERSION = 'absensi-gayuhnet-v3';
 const OFFLINE_URL = '/offline.html';
 
 const PRECACHE_ASSETS = [

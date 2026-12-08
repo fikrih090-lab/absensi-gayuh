@@ -509,6 +509,226 @@ class MidnightCheckpointTest extends TestCase
         Carbon::setTestNow();
     }
 
+    public function test_multiple_noc_and_helpdesk_accounts_with_division_variations_all_get_penalty_free_midnight_checkpoints(): void
+    {
+        Storage::fake('local');
+        ['office' => $office1, 'pagi' => $pagi, 'malam' => $malam] = $this->seedOfficeAndShifts();
+
+        $office2 = OfficeLocation::factory()->create([
+            'name' => 'Kantor Cabang NOC',
+            'latitude' => -6.23827000,
+            'longitude' => 106.97557300,
+            'radius_meters' => 150,
+            'is_active' => true,
+        ]);
+
+        PenaltyRule::query()->create([
+            'code' => 'late_multi_account',
+            'name' => 'Telat Masuk 1-60 Menit',
+            'rule_type' => PenaltyRuleType::LateTiered,
+            'min_late_minutes' => 1,
+            'max_late_minutes' => 60,
+            'amount' => 20000,
+            'leave_deduction_days' => 0,
+            'is_active' => true,
+        ]);
+
+        $nocGroup = TelegramGroup::query()->create([
+            'name' => 'Grup NOC Multi',
+            'telegram_chat_id' => '-1001112223334',
+            'is_active' => true,
+        ]);
+        $nocGroup->syncDivisions(['NOC', 'noc_2', 'NOC & Operasional']);
+
+        $helpdeskGroup = TelegramGroup::query()->create([
+            'name' => 'Grup Helpdesk Multi',
+            'telegram_chat_id' => '-1005556667778',
+            'is_active' => true,
+        ]);
+        $helpdeskGroup->syncDivisions(['Helpdesk', 'HelpDesk', 'Help-Desk 2']);
+
+        config()->set('services.telegram.enabled', true);
+        config()->set('services.telegram.bot_token', '777111:MULTI_TOKEN');
+        config()->set('services.telegram.chat_id', '');
+        config()->set('services.telegram.use_queue', false);
+
+        Http::fake([
+            'https://api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 301]], 200),
+        ]);
+
+        $accounts = [
+            [
+                'user' => User::factory()->create([
+                    'employee_code' => 'NOC-A',
+                    'name' => 'NOC Pertama',
+                    'division' => 'NOC',
+                    'default_office_id' => $office1->id,
+                    'secondary_office_id' => $office2->id,
+                ]),
+                'targets' => [1 => '03:00', 2 => '06:00'],
+                'tm1_time' => [3, 12],
+                'tm2_time' => [6, 9],
+                'clock_out_time' => [6, 15],
+                'clock_out_coords' => [-6.23827000, 106.97557300], // Clock-out at Office 2!
+                'late_clock_in' => false,
+            ],
+            [
+                'user' => User::factory()->intern()->create([
+                    'employee_code' => 'NOC-B',
+                    'name' => 'NOC Kedua',
+                    'division' => '  noc_2  ',
+                    'default_office_id' => $office1->id,
+                ]),
+                'targets' => [1 => '03:00', 2 => '06:00'],
+                'tm1_time' => [3, 15],
+                'tm2_time' => [6, 5],
+                'clock_out_time' => [6, 10],
+                'clock_out_coords' => [-6.18648600, 106.82299500],
+                'late_clock_in' => true,
+            ],
+            [
+                'user' => User::factory()->create([
+                    'employee_code' => 'HLP-A',
+                    'name' => 'Helpdesk Pertama',
+                    'division' => 'Helpdesk',
+                    'default_office_id' => $office1->id,
+                ]),
+                'targets' => [1 => '04:00', 2 => '07:00'],
+                'tm1_time' => [4, 14],
+                'tm2_time' => [7, 8],
+                'clock_out_time' => [7, 15],
+                'clock_out_coords' => [-6.18648600, 106.82299500],
+                'late_clock_in' => false,
+            ],
+            [
+                'user' => User::factory()->create([
+                    'employee_code' => 'HLP-B',
+                    'name' => 'Helpdesk Kedua',
+                    'division' => '  Help-Desk 2  ',
+                    'default_office_id' => $office1->id,
+                ]),
+                'targets' => [1 => '04:00', 2 => '07:00'],
+                'tm1_time' => [4, 20],
+                'tm2_time' => [7, 11],
+                'clock_out_time' => [7, 15],
+                'clock_out_coords' => [-6.18648600, 106.82299500],
+                'late_clock_in' => true,
+            ],
+        ];
+
+        // Even during afternoon (15:00 WIB), every NOC & Helpdesk account sees the Shift Malam quick-switch / checkpoint metadata
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 15, 0, 0, 'Asia/Jakarta'));
+        foreach ($accounts as $spec) {
+            $this->actingAs($spec['user'])->get(route('employee.attendance.index'))
+                ->assertOk()
+                ->assertSee('Pilih Shift Malam')
+                ->assertSee($spec['targets'][1])
+                ->assertSee($spec['targets'][2]);
+        }
+
+        // Run full 4-step Night Shift cycle for ALL 4 accounts (2 NOC + 2 Helpdesk)
+        foreach ($accounts as $idx => $spec) {
+            /** @var User $accountUser */
+            $accountUser = $spec['user'];
+
+            // 1. Clock-In selecting Shift Malam dynamically
+            $clockInMoment = $spec['late_clock_in']
+                ? Carbon::create(2026, 12, 8, 22, 30, 0, 'Asia/Jakarta')
+                : Carbon::create(2026, 12, 8, 22, 0, 0, 'Asia/Jakarta');
+            Carbon::setTestNow($clockInMoment);
+
+            $this->actingAs($accountUser)->postJson(route('employee.attendance.clock-in'), [
+                'latitude' => -6.18648600,
+                'longitude' => 106.82299500,
+                'accuracy' => 9.0,
+                'shift_id' => $malam->id,
+                'client_stamped' => 1,
+                'photo' => $this->createRealImageUpload('jpeg', "multi-in-{$idx}.jpg"),
+            ])
+                ->assertCreated()
+                ->assertJsonPath('data.is_night', true)
+                ->assertJsonPath('data.midnight_checkpoints.eligible', true)
+                ->assertJsonPath('data.midnight_checkpoints.slots.1.target_time', $spec['targets'][1])
+                ->assertJsonPath('data.midnight_checkpoints.slots.2.target_time', $spec['targets'][2]);
+
+            $expectedPenaltyCount = $spec['late_clock_in'] ? 1 : 0;
+            $this->assertSame($expectedPenaltyCount, AttendancePenalty::query()->where('user_id', $accountUser->id)->count());
+
+            // 2. Late Checkpoint 1 -> penalty-free (Rp 0)
+            Carbon::setTestNow(Carbon::create(2026, 12, 9, $spec['tm1_time'][0], $spec['tm1_time'][1], 0, 'Asia/Jakarta'));
+            $this->actingAs($accountUser)->postJson(route('employee.attendance.midnight-check'), [
+                'slot' => 1,
+                'latitude' => -6.18648600,
+                'longitude' => 106.82299500,
+                'accuracy' => 9.0,
+                'client_stamped' => 1,
+                'photo' => $this->createRealImageUpload('jpeg', "multi-tm1-{$idx}.jpg"),
+            ])
+                ->assertCreated()
+                ->assertJsonPath('data.slot', 1)
+                ->assertJsonPath('data.target_time', $spec['targets'][1])
+                ->assertJsonPath('data.late_minutes', $spec['tm1_time'][1])
+                ->assertJsonPath('data.penalty_amount', 0);
+
+            // 3. Late Checkpoint 2 -> penalty-free (Rp 0)
+            Carbon::setTestNow(Carbon::create(2026, 12, 9, $spec['tm2_time'][0], $spec['tm2_time'][1], 0, 'Asia/Jakarta'));
+            $this->actingAs($accountUser)->postJson(route('employee.attendance.midnight-check'), [
+                'slot' => 2,
+                'latitude' => -6.18648600,
+                'longitude' => 106.82299500,
+                'accuracy' => 9.0,
+                'client_stamped' => 1,
+                'photo' => $this->createRealImageUpload('jpeg', "multi-tm2-{$idx}.jpg"),
+            ])
+                ->assertCreated()
+                ->assertJsonPath('data.slot', 2)
+                ->assertJsonPath('data.target_time', $spec['targets'][2])
+                ->assertJsonPath('data.late_minutes', $spec['tm2_time'][1])
+                ->assertJsonPath('data.penalty_amount', 0);
+
+            // 4. Clock-Out (including Location 2 for NOC-A)
+            Carbon::setTestNow(Carbon::create(2026, 12, 9, $spec['clock_out_time'][0], $spec['clock_out_time'][1], 0, 'Asia/Jakarta'));
+            $this->actingAs($accountUser)->postJson(route('employee.attendance.clock-out'), [
+                'latitude' => $spec['clock_out_coords'][0],
+                'longitude' => $spec['clock_out_coords'][1],
+                'accuracy' => 9.0,
+                'client_stamped' => 1,
+                'photo' => $this->createRealImageUpload('jpeg', "multi-out-{$idx}.jpg"),
+            ])->assertOk();
+
+            $att = Attendance::query()->with(['user', 'shift', 'clockOutOffice'])->where('user_id', $accountUser->id)->firstOrFail();
+            $this->assertSame(4, $att->completedNightStepsCount());
+            $this->assertSame('4/4 Lengkap', $att->midnightCompletionLabel());
+            $this->assertSame($expectedPenaltyCount, AttendancePenalty::query()->where('user_id', $accountUser->id)->count());
+        }
+
+        // Verify 4 accounts x 4 attendance events = 16 Telegram sendPhoto calls
+        Http::assertSentCount(16);
+
+        // Also verify an account that completed Shift Pagi earlier in the day is NOT locked out of Shift Malam recommendation at 21:45 WIB
+        $nocShiftSwitch = User::factory()->create([
+            'employee_code' => 'NOC-C',
+            'division' => 'NOC',
+            'default_office_id' => $office1->id,
+        ]);
+        Attendance::factory()->create([
+            'user_id' => $nocShiftSwitch->id,
+            'office_id' => $office1->id,
+            'shift_id' => $pagi->id,
+            'work_date' => '2026-12-10',
+            'clock_in_at' => Carbon::create(2026, 12, 10, 7, 0, 0, 'Asia/Jakarta'),
+            'clock_out_at' => Carbon::create(2026, 12, 10, 15, 5, 0, 'Asia/Jakarta'),
+            'status' => AttendanceStatus::Present,
+        ]);
+
+        Carbon::setTestNow(Carbon::create(2026, 12, 10, 21, 45, 0, 'Asia/Jakarta'));
+        $this->actingAs($nocShiftSwitch)->get(route('employee.attendance.index'))
+            ->assertOk()
+            ->assertViewHas('shift', fn (?Shift $shift): bool => $shift?->id === $malam->id);
+
+        Carbon::setTestNow();
+    }
+
     /**
      * @return array{office: OfficeLocation, pagi: Shift, malam: Shift}
      */
