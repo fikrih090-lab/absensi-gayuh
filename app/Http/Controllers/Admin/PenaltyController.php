@@ -62,6 +62,7 @@ class PenaltyController extends Controller
             ->with([
                 'user:id,employee_code,name,division,role',
                 'attendance:id,work_date,clock_in_at,clock_out_at,is_missing_clock_out,late_minutes',
+                'attendance.checkout:id,attendance_id,checked_out_at,office_id',
                 'penaltyRule:id,name,code,rule_type,leave_deduction_days',
                 'waivedBy:id,name',
             ])

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\AttendanceStatus;
 use App\Models\Attendance;
+use App\Models\AttendanceCheckout;
 use App\Models\AttendanceClockInLog;
 use App\Models\OfficeLocation;
 use App\Models\Shift;
@@ -73,17 +74,18 @@ class AttendanceService
 
         $yesterdaySchedule = $schedules->get($yesterdayDate);
 
-        if ($yesterdaySchedule?->shift !== null && $yesterdaySchedule->shift->isOvernightShift()) {
+        if ($yesterdaySchedule?->shift !== null && $yesterdaySchedule->shift->isNightShift()) {
             $overnightEndAt = $yesterdaySchedule->shift->windowBoundsForWorkDate(
                 $yesterdayDate,
                 $moment->getTimezone()->getName()
             )['end'];
+            $isBeforeNoon = $moment->hour < 12;
 
-            $yesterdayAttendance = $user->attendances()->forDate($yesterdayDate)->first();
+            $yesterdayAttendance = $user->attendances()->with('checkout')->forDate($yesterdayDate)->first();
             $canAttachToYesterday = $yesterdayAttendance === null
-                || ($yesterdayAttendance->clock_in_at !== null && $yesterdayAttendance->clock_out_at === null && ! $yesterdayAttendance->is_missing_clock_out);
+                || ($yesterdayAttendance->clock_in_at !== null && ! $yesterdayAttendance->hasCheckedOut() && ! $yesterdayAttendance->is_missing_clock_out);
 
-            if ($canAttachToYesterday && $moment->lessThanOrEqualTo($overnightEndAt)) {
+            if ($canAttachToYesterday && ($moment->lessThanOrEqualTo($overnightEndAt) || $isBeforeNoon)) {
                 if ($requestedShiftId !== null && $requestedShiftId !== $yesterdaySchedule->shift->id) {
                     throw ValidationException::withMessages([
                         'shift_id' => 'Divisi Anda menggunakan jadwal shift harian yang telah ditetapkan HRD.',
@@ -242,13 +244,14 @@ class AttendanceService
 
             $workDate = $todayDate;
 
-            if ($requestedShift->isOvernightShift()) {
+            if ($requestedShift->isNightShift()) {
                 $yesterdayEnd = $requestedShift->windowBoundsForWorkDate($yesterdayDate, $timezone)['end'];
-                $yesterdayAttendance = $user->attendances()->forDate($yesterdayDate)->first();
+                $isBeforeNoon = $moment->hour < 12;
+                $yesterdayAttendance = $user->attendances()->with('checkout')->forDate($yesterdayDate)->first();
                 $canAttachToYesterday = $yesterdayAttendance === null
-                    || ($yesterdayAttendance->clock_in_at !== null && $yesterdayAttendance->clock_out_at === null && ! $yesterdayAttendance->is_missing_clock_out);
+                    || ($yesterdayAttendance->clock_in_at !== null && ! $yesterdayAttendance->hasCheckedOut() && ! $yesterdayAttendance->is_missing_clock_out);
 
-                if ($canAttachToYesterday && $moment->lessThanOrEqualTo($yesterdayEnd)) {
+                if ($canAttachToYesterday && ($moment->lessThanOrEqualTo($yesterdayEnd) || $isBeforeNoon)) {
                     $workDate = $yesterdayDate;
                 }
             }
@@ -322,7 +325,7 @@ class AttendanceService
     public function findActiveOpenSession(User $user, ?CarbonInterface $now = null): ?Attendance
     {
         return $user->attendances()
-            ->with(['office', 'clockOutOffice', 'shift'])
+            ->with(['office', 'clockOutOffice', 'checkout.office', 'shift'])
             ->openWithinHours(self::OVERNIGHT_WINDOW_HOURS, $now ?? now())
             ->first();
     }
@@ -389,6 +392,12 @@ class AttendanceService
     {
         $timezone = config('app.timezone', 'Asia/Jakarta');
         $actualClockIn = CarbonImmutable::instance($clockInAt)->setTimezone($timezone);
+
+        // Night Shift activities occurring before 12:00 WIB are part of the Night Shift cycle with no late label or penalty.
+        if ($shift->isNightShift() && $actualClockIn->hour < 12) {
+            return 0;
+        }
+
         $shiftStartAt = CarbonImmutable::parse($workDate.' '.$shift->start_time, $timezone);
 
         if ($actualClockIn->lessThanOrEqualTo($shiftStartAt)) {
@@ -552,12 +561,13 @@ class AttendanceService
                         ]);
                     }
 
+                    $existingAttendance->checkout()?->delete();
                     $existingAttendance->update($updatePayload);
 
                     $this->recordClockInLog($existingAttendance, $nextAttempt);
                     $this->penaltyService->replaceLatePenaltiesForAttendance($existingAttendance, $wasMissingClockOut);
 
-                    return $existingAttendance->fresh(['office', 'shift']);
+                    return $existingAttendance->fresh(['office', 'checkout.office', 'shift']);
                 }
 
                 $created = Attendance::query()->create([
@@ -662,16 +672,22 @@ class AttendanceService
         try {
             $completed = DB::transaction(function () use (
                 $openAttendance,
+                $user,
                 $clockOutOffice,
                 $geofence,
                 $now,
                 $latitude,
                 $longitude,
+                $accuracy,
                 $storedPhotoPath
             ): Attendance {
-                $locked = Attendance::query()->whereKey($openAttendance->id)->lockForUpdate()->firstOrFail();
+                $locked = Attendance::query()
+                    ->with('checkout')
+                    ->whereKey($openAttendance->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-                if ($locked->clock_out_at !== null) {
+                if ($locked->hasCheckedOut()) {
                     throw ValidationException::withMessages([
                         'attendance' => 'Sesi absensi pulang sudah tercatat sebelumnya.',
                     ]);
@@ -683,16 +699,25 @@ class AttendanceService
                     ]);
                 }
 
-                $locked->update([
-                    'clock_out_office_id' => $clockOutOffice->id,
-                    'clock_out_at' => $now,
+                // Persist check-out strictly in the dedicated attendance_checkouts table (never late, zero penalty).
+                AttendanceCheckout::query()->create([
+                    'user_id' => $user->id,
+                    'attendance_id' => $locked->id,
+                    'shift_id' => $locked->shift_id,
+                    'office_id' => $clockOutOffice->id,
+                    'work_date' => $locked->work_date->toDateString(),
+                    'checked_out_at' => $now,
                     'lat_out' => $latitude,
                     'lng_out' => $longitude,
+                    'accuracy_out' => $accuracy,
                     'distance_out_meters' => $geofence['distance_meters'],
                     'photo_out_path' => $storedPhotoPath,
+                    'is_late' => false,
+                    'late_minutes' => 0,
+                    'notes' => 'Absen pulang tercatat sesuai jadwal shift.',
                 ]);
 
-                return $locked->fresh(['user', 'office', 'clockOutOffice', 'shift']);
+                return $locked->fresh(['user', 'office', 'clockOutOffice', 'checkout.office', 'shift']);
             });
 
             $this->telegramNotificationService->dispatchAttendanceNotification($completed, 'clock_out');
@@ -756,9 +781,11 @@ class AttendanceService
             $targetMoments[$slot] = $candidate;
         }
 
-        $windowCloseAt = $shiftEnd->greaterThan($targetMoments[2])
+        $noonCloseAt = $targetMoments[1]->startOfDay()->setTime(12, 0, 0);
+        $baseCloseAt = $shiftEnd->greaterThan($targetMoments[2])
             ? $shiftEnd->addHours(MissingClockOutService::OVERNIGHT_TOLERANCE_HOURS)
             : $targetMoments[2]->addHours(MissingClockOutService::OVERNIGHT_TOLERANCE_HOURS);
+        $windowCloseAt = $baseCloseAt->greaterThan($noonCloseAt) ? $baseCloseAt : $noonCloseAt;
 
         $slots = [];
         foreach ([1, 2] as $slot) {
@@ -859,9 +886,12 @@ class AttendanceService
             ]);
         }
 
-        $checkpointLateMinutes = $now->greaterThan($slotInfo['target_at'])
-            ? (int) ceil($slotInfo['target_at']->diffInSeconds($now) / 60)
-            : 0;
+        // Night Shift checkpoints before 12:00 WIB are strictly never marked as late and incur zero penalty.
+        $checkpointLateMinutes = ($now->hour < 12)
+            ? 0
+            : ($now->greaterThan($slotInfo['target_at'])
+                ? (int) ceil($slotInfo['target_at']->diffInSeconds($now) / 60)
+                : 0);
 
         $storedPhotoPath = $this->photoService->store($photo, $now, $clientStamped);
 
@@ -877,9 +907,13 @@ class AttendanceService
                 $storedPhotoPath,
                 $checkpointLateMinutes
             ): Attendance {
-                $locked = Attendance::query()->whereKey($openAttendance->id)->lockForUpdate()->firstOrFail();
+                $locked = Attendance::query()
+                    ->with('checkout')
+                    ->whereKey($openAttendance->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-                if ($locked->clock_out_at !== null) {
+                if ($locked->hasCheckedOut()) {
                     throw ValidationException::withMessages([
                         'attendance' => 'Sesi absensi pulang sudah tercatat, Absen Tengah Malam tidak dapat ditambahkan lagi.',
                     ]);

@@ -2,7 +2,7 @@
     @php
     $serverTimestampMs = $today->timestamp * 1000;
     $hasClockedIn = $todayAttendance !== null && $todayAttendance->clock_in_at !== null;
-    $hasClockedOut = $todayAttendance !== null && $todayAttendance->clock_out_at !== null;
+    $hasClockedOut = $todayAttendance !== null && $todayAttendance->hasCheckedOut();
     @endphp
 
     <div class="space-y-6">
@@ -125,7 +125,7 @@
                         <div class="rounded-xl bg-white/12 px-3 py-2">
                             <span class="block text-[11px] text-white/85">Clock-Out</span>
                             <span class="block text-sm font-bold tabular-nums mt-0.5">
-                                {{ $todayAttendance?->clock_out_at?->format('H:i') ?? '--:--' }}
+                                {{ $todayAttendance?->resolvedClockOutAt()?->format('H:i') ?? '--:--' }}
                             </span>
                         </div>
                     </div>
@@ -198,7 +198,7 @@
                         </p>
                         <p class="text-xs text-ink-muted mt-0.5 tabular-nums">
                             Masuk {{ $record->clock_in_at?->format('H:i') ?? '--:--' }}
-                            &middot; Pulang {{ $record->clock_out_at?->format('H:i') ?? ($record->is_missing_clock_out ? 'Tidak Absen Pulang' : '--:--') }}
+                            &middot; Pulang {{ $record->resolvedClockOutAt()?->format('H:i') ?? ($record->is_missing_clock_out ? 'Tidak Absen Pulang' : '--:--') }}
                             @if ($record->shift)
                             &middot; Shift {{ $record->shift->name }}
                             @endif

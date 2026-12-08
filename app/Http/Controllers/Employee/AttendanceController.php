@@ -48,7 +48,7 @@ class AttendanceController extends Controller
 
         $activeAttendance = $openSession ?? (
             $shiftContext !== null
-            ? $user->attendances()->with(['office', 'clockOutOffice', 'shift'])->forDate($shiftContext['work_date'])->first()
+            ? $user->attendances()->with(['office', 'clockOutOffice', 'checkout.office', 'shift'])->forDate($shiftContext['work_date'])->first()
             : null
         );
 
@@ -171,19 +171,27 @@ class AttendanceController extends Controller
             clientStamped: $request->boolean('client_stamped'),
         );
 
+        $clockOutAt = $attendance->resolvedClockOutAt();
+        $clockOutOffice = $attendance->resolvedClockOutOffice() ?? $attendance->office;
+
         return response()->json([
             'message' => 'Absensi pulang berhasil dicatat.',
             'data' => [
                 'id' => $attendance->id,
+                'checkout_id' => $attendance->checkout?->id,
                 'work_date' => $attendance->work_date->toDateString(),
                 'clock_in_at' => $attendance->clock_in_at?->format('H:i:s'),
-                'clock_out_at' => $attendance->clock_out_at?->format('H:i:s'),
+                'clock_out_at' => $clockOutAt?->format('H:i:s'),
+                'checked_out_at' => $clockOutAt?->format('H:i:s'),
+                'is_late' => false,
+                'late_minutes' => 0,
                 'shift_id' => $attendance->shift_id,
                 'shift_name' => $attendance->shift?->name,
-                'office_name' => ($attendance->clockOutOffice ?? $attendance->office)?->name,
+                'shift_range' => $attendance->shift?->formattedTimeRange(),
+                'office_name' => $clockOutOffice?->name,
                 'clock_in_office_name' => $attendance->office?->name,
-                'clock_out_office_name' => ($attendance->clockOutOffice ?? $attendance->office)?->name,
-                'distance_out_meters' => $attendance->distance_out_meters,
+                'clock_out_office_name' => $clockOutOffice?->name,
+                'distance_out_meters' => $attendance->resolvedDistanceOutMeters(),
                 'status_label' => 'Absen Pulang Tercatat',
                 'work_duration' => $attendance->formattedWorkDuration(),
                 'photo_out_url' => $attendance->photoOutUrl(),
@@ -216,12 +224,13 @@ class AttendanceController extends Controller
         $targetTime = $targets[$slot] ?? '-';
 
         return response()->json([
-            'message' => "Absen Tengah Malam {$slot} (target {$targetTime} WIB) berhasil dicatat (bebas denda).",
+            'message' => "Absen Tengah Malam {$slot} (target {$targetTime} WIB) berhasil dicatat (Shift Malam, bebas telat & denda).",
             'data' => [
                 'id' => $attendance->id,
                 'slot' => $slot,
                 'target_time' => $targetTime,
                 'recorded_at' => $recordedAt?->format('H:i:s'),
+                'is_late' => false,
                 'late_minutes' => $lateMinutes,
                 'distance_meters' => $distanceMeters,
                 'office_name' => $checkpointOffice?->name,
@@ -246,7 +255,7 @@ class AttendanceController extends Controller
         }
 
         $attendances = $user->attendances()
-            ->with(['user:id,division', 'office:id,name', 'clockOutOffice:id,name', 'shift:id,name,start_time,end_time,is_overnight'])
+            ->with(['user:id,division', 'office:id,name', 'clockOutOffice:id,name', 'checkout.office:id,name', 'shift:id,name,start_time,end_time,is_overnight'])
             ->betweenDates($selectedMonth->startOfMonth(), $selectedMonth->endOfMonth())
             ->orderByDesc('work_date')
             ->orderByDesc('clock_in_at')

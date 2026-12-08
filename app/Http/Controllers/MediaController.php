@@ -18,9 +18,13 @@ class MediaController extends Controller
             abort(403, 'Anda tidak memiliki izin mengakses foto absensi ini.');
         }
 
+        if ($type === 'out') {
+            $attendance->loadMissing('checkout');
+        }
+
         $path = match ($type) {
             'in' => $attendance->photo_in_path,
-            'out' => $attendance->photo_out_path,
+            'out' => $attendance->resolvedPhotoOutPath(),
             'midnight_1' => $attendance->midnight_check_1_photo_path,
             'midnight_2' => $attendance->midnight_check_2_photo_path,
             default => null,

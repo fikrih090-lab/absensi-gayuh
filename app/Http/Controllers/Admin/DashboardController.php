@@ -127,23 +127,28 @@ class DashboardController extends Controller
 
         $items = match ($category) {
             'present' => Attendance::query()
-                ->with(['user:id,employee_code,name,division', 'office:id,name', 'clockOutOffice:id,name', 'shift:id,name'])
+                ->with(['user:id,employee_code,name,division', 'office:id,name', 'clockOutOffice:id,name', 'checkout.office:id,name', 'shift:id,name'])
                 ->forDate($selectedDateString)
                 ->whereIn('status', [AttendanceStatus::Present->value, AttendanceStatus::FieldDuty->value])
                 ->orderBy('clock_in_at')
                 ->get()
-                ->map(fn (Attendance $att): array => [
-                    'name' => $att->user?->name ?? '-',
-                    'code' => $att->user?->employee_code ?? '-',
-                    'division' => $att->user?->division ?? '-',
-                    'badge' => $att->status->label(),
-                    'badgeTone' => $att->status === AttendanceStatus::FieldDuty ? 'info' : 'success',
-                    'timeLabel' => ($att->clock_in_at?->format('H:i') ?? '--:--').' - '.($att->clock_out_at?->format('H:i') ?? ($att->is_missing_clock_out ? 'Lupa Pulang' : '--:--')),
-                    'meta' => ($att->shift?->name ? 'Shift '.$att->shift->name : 'Shift -')
-                        .' · '
-                        .($att->office?->name ?? '-')
-                        .($att->clockOutOffice && $att->clockOutOffice->id !== $att->office_id ? ' / Pulang: '.$att->clockOutOffice->name : ''),
-                ])->all(),
+                ->map(function (Attendance $att): array {
+                    $clockOutAt = $att->resolvedClockOutAt();
+                    $clockOutOffice = $att->resolvedClockOutOffice();
+
+                    return [
+                        'name' => $att->user?->name ?? '-',
+                        'code' => $att->user?->employee_code ?? '-',
+                        'division' => $att->user?->division ?? '-',
+                        'badge' => $att->status->label(),
+                        'badgeTone' => $att->status === AttendanceStatus::FieldDuty ? 'info' : 'success',
+                        'timeLabel' => ($att->clock_in_at?->format('H:i') ?? '--:--').' - '.($clockOutAt?->format('H:i') ?? ($att->is_missing_clock_out ? 'Lupa Pulang' : '--:--')),
+                        'meta' => ($att->shift?->name ? 'Shift '.$att->shift->name : 'Shift -')
+                            .' · '
+                            .($att->office?->name ?? '-')
+                            .($clockOutOffice && $clockOutOffice->id !== $att->office_id ? ' / Pulang: '.$clockOutOffice->name : ''),
+                    ];
+                })->all(),
 
             'late' => Attendance::query()
                 ->with(['user:id,employee_code,name,division', 'office:id,name', 'shift:id,name'])
@@ -249,7 +254,7 @@ class DashboardController extends Controller
         string $statusFilter
     ) {
         $query = Attendance::query()
-            ->with(['user:id,employee_code,name,division', 'office:id,name', 'clockOutOffice:id,name', 'shift:id,name,start_time,end_time,is_overnight'])
+            ->with(['user:id,employee_code,name,division', 'office:id,name', 'clockOutOffice:id,name', 'checkout.office:id,name', 'shift:id,name,start_time,end_time,is_overnight'])
             ->latest('clock_in_at')
             ->orderByDesc('id');
 

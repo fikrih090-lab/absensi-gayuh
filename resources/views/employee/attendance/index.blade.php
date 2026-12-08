@@ -32,8 +32,8 @@
         'activeShiftRange' => $shift?->formattedTimeRange(),
         'activeShiftIsNight' => (bool) ($shift?->isNightShift() ?? false),
         'activeClockInAt' => $activeAttendance?->clock_in_at?->format('H:i:s'),
-        'activeClockOutAt' => $activeAttendance?->clock_out_at?->format('H:i:s'),
-        'activeClockOutOfficeName' => ($activeAttendance?->clockOutOffice ?? $activeAttendance?->office)?->name,
+        'activeClockOutAt' => $activeAttendance?->resolvedClockOutAt()?->format('H:i:s'),
+        'activeClockOutOfficeName' => ($activeAttendance?->resolvedClockOutOffice() ?? $activeAttendance?->office)?->name,
         'minClockOutTimestampMs' => $minClockOutTimestampMs ?? null,
         'minClockOutLabel' => $minClockOutLabel ?? null,
         'hasMidnightDivision' => $user->hasMidnightCheckpoints(),
@@ -439,7 +439,7 @@
                         </div>
                         <div class="text-right">
                             <span class="text-ink-muted">Pulang:</span>
-                            <strong class="text-primary-dark tabular-nums" x-text="activeClockOutAt || '--:--:--'">{{ $activeAttendance?->clock_out_at?->format('H:i:s') ?? '--:--:--' }}</strong>
+                            <strong class="text-primary-dark tabular-nums" x-text="activeClockOutAt || '--:--:--'">{{ $activeAttendance?->resolvedClockOutAt()?->format('H:i:s') ?? '--:--:--' }}</strong>
                         </div>
                     </div>
                     <p x-show="activeClockOutAt && activeClockOutOfficeName" x-cloak class="text-[11px] text-ink-muted">

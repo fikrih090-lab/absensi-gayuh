@@ -156,14 +156,14 @@ class MidnightCheckpointTest extends TestCase
                 && $this->multipartField($req, 'chat_id') === '-1009998887771'
                 && $this->multipartField($req, 'message_thread_id') === '12'
                 && str_contains($caption, 'ABSEN TENGAH MALAM 1 (03:00 WIB)')
-                && str_contains($caption, 'Tepat Waktu (Bebas Denda)');
+                && str_contains($caption, 'Tercatat (Shift Malam, Bebas Telat & Denda)');
         });
         Http::assertSent(function (HttpClientRequest $req): bool {
             $caption = (string) $this->multipartField($req, 'caption');
 
             return str_contains($req->url(), '/sendPhoto')
                 && str_contains($caption, 'ABSEN TENGAH MALAM 2 (06:00 WIB)')
-                && str_contains($caption, 'Tepat Waktu (Bebas Denda)');
+                && str_contains($caption, 'Tercatat (Shift Malam, Bebas Telat & Denda)');
         });
 
         // Authenticated MediaController serves midnight checkpoint photos to owner and HRD, blocks other users
@@ -203,8 +203,8 @@ class MidnightCheckpointTest extends TestCase
         $this->assertContains('Tengah Malam 1 (WIB)', $sheet->headings());
         $this->assertContains('Tengah Malam 2 (WIB)', $sheet->headings());
         $this->assertContains('Kelengkapan Shift Malam', $sheet->headings());
-        $this->assertStringContainsString('03:00:00 (Tepat Waktu)', (string) $mappedRow[7]);
-        $this->assertStringContainsString('06:00:00 (Tepat Waktu)', (string) $mappedRow[8]);
+        $this->assertStringContainsString('03:00:00 (Tercatat, Bebas Telat)', (string) $mappedRow[7]);
+        $this->assertStringContainsString('06:00:00 (Tercatat, Bebas Telat)', (string) $mappedRow[8]);
         $this->assertSame('4/4 Lengkap', $mappedRow[9]);
 
         Carbon::setTestNow();
@@ -269,7 +269,7 @@ class MidnightCheckpointTest extends TestCase
         $this->assertSame(1, AttendancePenalty::query()->where('user_id', $helpdeskUser->id)->count());
         $this->assertSame(25000.0, (float) AttendancePenalty::query()->where('user_id', $helpdeskUser->id)->sum('amount'));
 
-        // Late Checkpoint 1 at 04:18 WIB (+18 minutes past 04:00 target => ZERO penalty)
+        // Checkpoint 1 at 04:18 WIB (< 12:00 Night Shift => NO late label, late_minutes = 0, ZERO penalty)
         Carbon::setTestNow(Carbon::create(2026, 12, 9, 4, 18, 0, 'Asia/Jakarta'));
         $this->actingAs($helpdeskUser)->postJson(route('employee.attendance.midnight-check'), [
             'slot' => 1,
@@ -282,10 +282,11 @@ class MidnightCheckpointTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('data.slot', 1)
             ->assertJsonPath('data.target_time', '04:00')
-            ->assertJsonPath('data.late_minutes', 18)
+            ->assertJsonPath('data.is_late', false)
+            ->assertJsonPath('data.late_minutes', 0)
             ->assertJsonPath('data.penalty_amount', 0);
 
-        // Late Checkpoint 2 at 07:12 WIB (+12 minutes past 07:00 target => ZERO penalty)
+        // Checkpoint 2 at 07:12 WIB (< 12:00 Night Shift => NO late label, late_minutes = 0, ZERO penalty)
         Carbon::setTestNow(Carbon::create(2026, 12, 9, 7, 12, 0, 'Asia/Jakarta'));
         $this->actingAs($helpdeskUser)->postJson(route('employee.attendance.midnight-check'), [
             'slot' => 2,
@@ -298,7 +299,8 @@ class MidnightCheckpointTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('data.slot', 2)
             ->assertJsonPath('data.target_time', '07:00')
-            ->assertJsonPath('data.late_minutes', 12)
+            ->assertJsonPath('data.is_late', false)
+            ->assertJsonPath('data.late_minutes', 0)
             ->assertJsonPath('data.penalty_amount', 0);
 
         $attendance = Attendance::query()->where('user_id', $helpdeskUser->id)->firstOrFail();
@@ -308,8 +310,8 @@ class MidnightCheckpointTest extends TestCase
         $this->assertSame(15, $attendance->late_minutes);
         $this->assertSame(1, $attendance->clock_in_count);
         $this->assertSame($malam->id, $attendance->shift_id);
-        $this->assertSame(18, $attendance->midnight_check_1_late_minutes);
-        $this->assertSame(12, $attendance->midnight_check_2_late_minutes);
+        $this->assertSame(0, $attendance->midnight_check_1_late_minutes);
+        $this->assertSame(0, $attendance->midnight_check_2_late_minutes);
         $this->assertSame(1, AttendancePenalty::query()->where('user_id', $helpdeskUser->id)->count());
         $this->assertSame(25000.0, (float) AttendancePenalty::query()->where('user_id', $helpdeskUser->id)->sum('amount'));
 
@@ -318,14 +320,16 @@ class MidnightCheckpointTest extends TestCase
 
             return str_contains($req->url(), '/sendPhoto')
                 && str_contains($caption, 'ABSEN TENGAH MALAM 1 (04:00 WIB)')
-                && str_contains($caption, 'Lewat Target (+18 menit, Bebas Denda)');
+                && str_contains($caption, 'Tercatat (Shift Malam, Bebas Telat & Denda)')
+                && ! str_contains($caption, 'Terlambat');
         });
         Http::assertSent(function (HttpClientRequest $req): bool {
             $caption = (string) $this->multipartField($req, 'caption');
 
             return str_contains($req->url(), '/sendPhoto')
                 && str_contains($caption, 'ABSEN TENGAH MALAM 2 (07:00 WIB)')
-                && str_contains($caption, 'Lewat Target (+12 menit, Bebas Denda)');
+                && str_contains($caption, 'Tercatat (Shift Malam, Bebas Telat & Denda)')
+                && ! str_contains($caption, 'Terlambat');
         });
 
         Carbon::setTestNow();
@@ -654,7 +658,7 @@ class MidnightCheckpointTest extends TestCase
             $expectedPenaltyCount = $spec['late_clock_in'] ? 1 : 0;
             $this->assertSame($expectedPenaltyCount, AttendancePenalty::query()->where('user_id', $accountUser->id)->count());
 
-            // 2. Late Checkpoint 1 -> penalty-free (Rp 0)
+            // 2. Checkpoint 1 (< 12:00 Night Shift) -> zero late & penalty-free (Rp 0)
             Carbon::setTestNow(Carbon::create(2026, 12, 9, $spec['tm1_time'][0], $spec['tm1_time'][1], 0, 'Asia/Jakarta'));
             $this->actingAs($accountUser)->postJson(route('employee.attendance.midnight-check'), [
                 'slot' => 1,
@@ -667,10 +671,11 @@ class MidnightCheckpointTest extends TestCase
                 ->assertCreated()
                 ->assertJsonPath('data.slot', 1)
                 ->assertJsonPath('data.target_time', $spec['targets'][1])
-                ->assertJsonPath('data.late_minutes', $spec['tm1_time'][1])
+                ->assertJsonPath('data.is_late', false)
+                ->assertJsonPath('data.late_minutes', 0)
                 ->assertJsonPath('data.penalty_amount', 0);
 
-            // 3. Late Checkpoint 2 -> penalty-free (Rp 0)
+            // 3. Checkpoint 2 (< 12:00 Night Shift) -> zero late & penalty-free (Rp 0)
             Carbon::setTestNow(Carbon::create(2026, 12, 9, $spec['tm2_time'][0], $spec['tm2_time'][1], 0, 'Asia/Jakarta'));
             $this->actingAs($accountUser)->postJson(route('employee.attendance.midnight-check'), [
                 'slot' => 2,
@@ -683,7 +688,8 @@ class MidnightCheckpointTest extends TestCase
                 ->assertCreated()
                 ->assertJsonPath('data.slot', 2)
                 ->assertJsonPath('data.target_time', $spec['targets'][2])
-                ->assertJsonPath('data.late_minutes', $spec['tm2_time'][1])
+                ->assertJsonPath('data.is_late', false)
+                ->assertJsonPath('data.late_minutes', 0)
                 ->assertJsonPath('data.penalty_amount', 0);
 
             // 4. Clock-Out (including Location 2 for NOC-A)

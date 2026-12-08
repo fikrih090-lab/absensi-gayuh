@@ -226,7 +226,7 @@ class NocHelpdeskDynamicShiftTest extends TestCase
             'work_date' => '2026-12-01',
         ]);
 
-        // Clock in late after midnight (2026-12-02 00:30) belongs to 2026-12-01 Malam shift (22:00 start + 15m tolerance = 135m late).
+        // Clock-in after midnight before 12:00 (2026-12-02 00:30) belongs to 2026-12-01 Malam shift with zero late status/penalty.
         Carbon::setTestNow(Carbon::create(2026, 12, 2, 0, 30, 0, 'Asia/Jakarta'));
         $response = $this->actingAs($nocUser)->postJson(route('employee.attendance.clock-in'), [
             'latitude' => -6.18648600,
@@ -238,8 +238,8 @@ class NocHelpdeskDynamicShiftTest extends TestCase
         $response->assertCreated()
             ->assertJsonPath('data.work_date', '2026-12-01')
             ->assertJsonPath('data.shift_id', $malam->id)
-            ->assertJsonPath('data.status', AttendanceStatus::Late->value)
-            ->assertJsonPath('data.late_minutes', 135);
+            ->assertJsonPath('data.status', AttendanceStatus::Present->value)
+            ->assertJsonPath('data.late_minutes', 0);
 
         $attendance = Attendance::query()->firstOrFail();
 

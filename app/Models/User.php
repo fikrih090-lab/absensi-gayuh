@@ -103,6 +103,14 @@ class User extends Authenticatable
     }
 
     /**
+     * @return HasMany<AttendanceCheckout, $this>
+     */
+    public function attendanceCheckouts(): HasMany
+    {
+        return $this->hasMany(AttendanceCheckout::class);
+    }
+
+    /**
      * @return HasMany<AttendancePenalty, $this>
      */
     public function attendancePenalties(): HasMany

@@ -83,12 +83,14 @@
                         @php
                         $requiresMidnight = $att->requiresMidnightCheckpoints();
                         $midnightTargets = $att->midnightCheckpointTargets();
+                        $resolvedClockOutAt = $att->resolvedClockOutAt();
+                        $resolvedClockOutOffice = $att->resolvedClockOutOffice();
                         $previewPayload = [
                         'date' => $att->work_date->translatedFormat('l, d F Y'),
                         'shift' => $att->shift?->name ?? '-',
                         'office' => $att->office?->name ?? '-',
                         'clockIn' => $att->clock_in_at?->format('H:i:s') ?? '--:--',
-                        'clockOut' => $att->clock_out_at?->format('H:i:s') ?? '--:--',
+                        'clockOut' => $resolvedClockOutAt?->format('H:i:s') ?? '--:--',
                         'distance' => $att->distance_in_meters,
                         'latIn' => $att->lat_in,
                         'lngIn' => $att->lng_in,
@@ -111,8 +113,8 @@
                             <td class="px-5 py-4">
                                 <p class="font-bold text-primary-dark">{{ $att->work_date->translatedFormat('d M Y') }}</p>
                                 <p class="text-xs text-ink-muted">{{ $att->shift?->name ?? '-' }} &middot; {{ $att->office?->name ?? '-' }}</p>
-                                @if ($att->clockOutOffice && $att->clockOutOffice->id !== $att->office_id)
-                                <p class="text-[11px] font-semibold text-accent-strong">Pulang: {{ $att->clockOutOffice->name }}</p>
+                                @if ($resolvedClockOutOffice && $resolvedClockOutOffice->id !== $att->office_id)
+                                <p class="text-[11px] font-semibold text-accent-strong">Pulang: {{ $resolvedClockOutOffice->name }}</p>
                                 @endif
                             </td>
                             <td class="px-5 py-4 tabular-nums">
@@ -127,7 +129,7 @@
                                 @endif
                             </td>
                             <td class="px-5 py-4 tabular-nums font-bold {{ $att->is_missing_clock_out ? 'text-danger' : 'text-primary-dark' }}">
-                                {{ $att->clock_out_at?->format('H:i') ?? ($att->is_missing_clock_out ? 'Tidak Absen Pulang' : '--:--') }}
+                                {{ $resolvedClockOutAt?->format('H:i') ?? ($att->is_missing_clock_out ? 'Tidak Absen Pulang' : '--:--') }}
                             </td>
                             <td class="px-5 py-4 tabular-nums text-xs font-semibold {{ $att->is_missing_clock_out ? 'text-danger' : 'text-ink-muted' }}">
                                 {{ $att->formattedWorkDuration() ?? ($att->is_missing_clock_out ? 'Tidak Absen Pulang' : 'Aktif / Belum pulang') }}
@@ -170,12 +172,14 @@
                 @php
                 $requiresMidnight = $att->requiresMidnightCheckpoints();
                 $midnightTargets = $att->midnightCheckpointTargets();
+                $resolvedClockOutAt = $att->resolvedClockOutAt();
+                $resolvedClockOutOffice = $att->resolvedClockOutOffice();
                 $previewPayload = [
                 'date' => $att->work_date->translatedFormat('l, d F Y'),
                 'shift' => $att->shift?->name ?? '-',
                 'office' => $att->office?->name ?? '-',
                 'clockIn' => $att->clock_in_at?->format('H:i:s') ?? '--:--',
-                'clockOut' => $att->clock_out_at?->format('H:i:s') ?? '--:--',
+                'clockOut' => $resolvedClockOutAt?->format('H:i:s') ?? '--:--',
                 'distance' => $att->distance_in_meters,
                 'latIn' => $att->lat_in,
                 'lngIn' => $att->lng_in,
@@ -199,8 +203,8 @@
                         <div>
                             <p class="text-sm font-bold text-primary-dark">{{ $att->work_date->translatedFormat('l, d M Y') }}</p>
                             <p class="text-xs text-ink-muted">{{ $att->shift?->name ?? '-' }} &middot; {{ $att->office?->name ?? '-' }}</p>
-                            @if ($att->clockOutOffice && $att->clockOutOffice->id !== $att->office_id)
-                            <p class="text-[11px] font-semibold text-accent-strong">Pulang: {{ $att->clockOutOffice->name }}</p>
+                            @if ($resolvedClockOutOffice && $resolvedClockOutOffice->id !== $att->office_id)
+                            <p class="text-[11px] font-semibold text-accent-strong">Pulang: {{ $resolvedClockOutOffice->name }}</p>
                             @endif
                         </div>
                         <div class="flex flex-wrap justify-end gap-1">
@@ -220,7 +224,7 @@
                         </div>
                         <div>
                             <span class="block text-[11px] text-ink-muted">Pulang</span>
-                            <span class="font-bold {{ $att->is_missing_clock_out ? 'text-danger' : 'text-primary-dark' }}">{{ $att->clock_out_at?->format('H:i') ?? ($att->is_missing_clock_out ? 'Lupa' : '--:--') }}</span>
+                            <span class="font-bold {{ $att->is_missing_clock_out ? 'text-danger' : 'text-primary-dark' }}">{{ $resolvedClockOutAt?->format('H:i') ?? ($att->is_missing_clock_out ? 'Lupa' : '--:--') }}</span>
                         </div>
                         <div>
                             <span class="block text-[11px] text-ink-muted">Durasi</span>

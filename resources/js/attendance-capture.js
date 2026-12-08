@@ -369,9 +369,9 @@ function register(Alpine) {
             if (slotInfo?.recorded_at) {
                 const late = Number(slotInfo.late_minutes || 0);
                 if (late > 0) {
-                    return `Tercatat pukul ${slotInfo.recorded_at} WIB (Lewat ${late} menit dari target ${target} WIB, Bebas Denda Rp 0).`;
+                    return `Tercatat pukul ${slotInfo.recorded_at} WIB (+${late} menit dari target ${target} WIB, Bebas Denda Rp 0).`;
                 }
-                return `Tercatat tepat waktu pukul ${slotInfo.recorded_at} WIB (Target ${target} WIB, Bebas Denda).`;
+                return `Tercatat pukul ${slotInfo.recorded_at} WIB (Target ${target} WIB, Shift Malam Bebas Telat & Denda).`;
             }
             if (!this.hasOpenSession || !this.midnightCheckpoints?.eligible) {
                 return `Lakukan Absen Masuk Shift Malam terlebih dahulu. Target pukul ${target} WIB (Bebas Denda).`;

@@ -81,12 +81,15 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
      */
     public function map(mixed $row): array
     {
-        $clockOutLabel = $row->clock_out_at?->format('Y-m-d H:i:s')
+        $clockOutAt = $row->resolvedClockOutAt();
+        $clockOutOffice = $row->resolvedClockOutOffice() ?? $row->office;
+
+        $clockOutLabel = $clockOutAt?->format('Y-m-d H:i:s')
             ?? ($row->is_missing_clock_out ? 'Tidak Absen Pulang' : '-');
 
         $clockOutStatus = match (true) {
             $row->is_missing_clock_out => 'Tidak Absen Pulang',
-            $row->clock_out_at !== null => 'Sudah Pulang',
+            $clockOutAt !== null => 'Sudah Pulang',
             $row->clock_in_at !== null => 'Belum Pulang',
             default => '-',
         };
@@ -99,7 +102,7 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
         if ($row->midnight_check_1_at !== null) {
             $suffix = $row->midnight_check_1_late_minutes > 0
                 ? " (+{$row->midnight_check_1_late_minutes} mnt, Bebas Denda)"
-                : ' (Tepat Waktu)';
+                : ' (Tercatat, Bebas Telat)';
             $midnight1Label = $row->midnight_check_1_at->format('Y-m-d H:i:s').$suffix;
         } elseif ($requiresMidnight) {
             $midnight1Label = 'Belum Diisi';
@@ -109,7 +112,7 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
         if ($row->midnight_check_2_at !== null) {
             $suffix = $row->midnight_check_2_late_minutes > 0
                 ? " (+{$row->midnight_check_2_late_minutes} mnt, Bebas Denda)"
-                : ' (Tepat Waktu)';
+                : ' (Tercatat, Bebas Telat)';
             $midnight2Label = $row->midnight_check_2_at->format('Y-m-d H:i:s').$suffix;
         } elseif ($requiresMidnight) {
             $midnight2Label = 'Belum Diisi';
@@ -127,7 +130,7 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
             $midnight2Label,
             $row->midnightCompletionLabel() ?? '-',
             $clockOutLabel,
-            $row->clock_out_at !== null ? (($row->clockOutOffice ?? $row->office)?->name ?? '-') : '-',
+            $clockOutAt !== null ? ($clockOutOffice?->name ?? '-') : '-',
             $row->formattedWorkDuration() ?? ($row->is_missing_clock_out ? 'Tidak Absen Pulang' : '-'),
             $row->late_minutes,
             $row->distance_in_meters ?? '-',

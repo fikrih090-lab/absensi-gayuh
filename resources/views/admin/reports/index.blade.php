@@ -225,6 +225,8 @@
                             $rowLeaveDeduct = (int) $att->penalties->sum('leave_deduction_days');
                             $rowRequiresMidnight = $att->requiresMidnightCheckpoints();
                             $rowMidnightTargets = $att->midnightCheckpointTargets();
+                            $rowClockOutAt = $att->resolvedClockOutAt();
+                            $rowClockOutOffice = $att->resolvedClockOutOffice();
                             @endphp
                             <tr @class(['hover:bg-surface-subtle transition', 'bg-danger-soft/35'=> $att->is_missing_clock_out])>
                                 <td class="px-4 py-3 font-bold text-primary-dark">{{ $att->work_date->format('d M Y') }}</td>
@@ -238,7 +240,7 @@
                                     @if ($att->midnight_check_1_at)
                                     <p class="font-bold text-primary-dark">{{ $att->midnight_check_1_at->format('H:i') }}</p>
                                     <p class="text-[11px] text-ink-muted">
-                                        {{ $att->midnight_check_1_late_minutes > 0 ? '+'.$att->midnight_check_1_late_minutes.' mnt (Rp 0)' : 'Tepat (Rp 0)' }}
+                                        {{ $att->midnight_check_1_late_minutes > 0 ? '+'.$att->midnight_check_1_late_minutes.' mnt (Rp 0)' : 'Bebas Telat (Rp 0)' }}
                                     </p>
                                     @elseif ($rowRequiresMidnight)
                                     <span class="text-ink-muted">Belum ({{ $rowMidnightTargets[1] ?? '-' }})</span>
@@ -250,7 +252,7 @@
                                     @if ($att->midnight_check_2_at)
                                     <p class="font-bold text-primary-dark">{{ $att->midnight_check_2_at->format('H:i') }}</p>
                                     <p class="text-[11px] text-ink-muted">
-                                        {{ $att->midnight_check_2_late_minutes > 0 ? '+'.$att->midnight_check_2_late_minutes.' mnt (Rp 0)' : 'Tepat (Rp 0)' }}
+                                        {{ $att->midnight_check_2_late_minutes > 0 ? '+'.$att->midnight_check_2_late_minutes.' mnt (Rp 0)' : 'Bebas Telat (Rp 0)' }}
                                     </p>
                                     @elseif ($rowRequiresMidnight)
                                     <span class="text-ink-muted">Belum ({{ $rowMidnightTargets[2] ?? '-' }})</span>
@@ -258,8 +260,19 @@
                                     <span class="text-ink-muted">-</span>
                                     @endif
                                 </td>
-                                <td class="px-3 py-3 font-bold {{ $att->is_missing_clock_out ? 'text-danger' : '' }}">
-                                    {{ $att->clock_out_at?->format('H:i') ?? ($att->is_missing_clock_out ? 'Tidak Absen Pulang' : '-') }}
+                                <td class="px-3 py-3">
+                                    @if ($rowClockOutAt)
+                                    <p class="font-bold text-primary-dark">{{ $rowClockOutAt->format('H:i') }}</p>
+                                    @if ($rowClockOutOffice && $rowClockOutOffice->id !== $att->office_id)
+                                    <p class="text-[11px] font-semibold text-accent-strong">{{ $rowClockOutOffice->name }}</p>
+                                    @else
+                                    <p class="text-[11px] text-ink-muted">Sesuai shift</p>
+                                    @endif
+                                    @elseif ($att->is_missing_clock_out)
+                                    <span class="font-bold text-danger">Tidak Absen Pulang</span>
+                                    @else
+                                    <span class="text-ink-muted">-</span>
+                                    @endif
                                 </td>
                                 <td class="px-3 py-3">{{ $att->formattedWorkDuration() ?? '-' }}</td>
                                 <td class="px-3 py-3">{{ $att->late_minutes }} mnt</td>

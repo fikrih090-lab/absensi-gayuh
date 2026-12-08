@@ -396,6 +396,9 @@
                                 @php
                                 $requiresMidnight = $att->requiresMidnightCheckpoints();
                                 $midnightTargets = $att->midnightCheckpointTargets();
+                                $resolvedClockOutAt = $att->resolvedClockOutAt();
+                                $resolvedClockOutOffice = $att->resolvedClockOutOffice();
+                                $resolvedDistanceOut = $att->resolvedDistanceOutMeters();
                                 $inspectPayload = [
                                 'employeeName' => $att->user?->name ?? '-',
                                 'employeeCode' => $att->user?->employee_code ?? '-',
@@ -403,11 +406,11 @@
                                 'date' => $att->work_date->translatedFormat('l, d F Y'),
                                 'shift' => $att->shift?->name ?? '-',
                                 'office' => $att->office?->name ?? '-',
-                                'clockOutOffice' => $att->clockOutOffice?->name,
+                                'clockOutOffice' => $resolvedClockOutOffice?->name,
                                 'clockIn' => $att->clock_in_at?->format('H:i:s') ?? '--:--',
-                                'clockOut' => $att->clock_out_at?->format('H:i:s') ?? '--:--',
+                                'clockOut' => $resolvedClockOutAt?->format('H:i:s') ?? '--:--',
                                 'distance' => $att->distance_in_meters,
-                                'distanceOut' => $att->distance_out_meters,
+                                'distanceOut' => $resolvedDistanceOut,
                                 'accuracy' => $att->accuracy_in,
                                 'latIn' => $att->lat_in,
                                 'lngIn' => $att->lng_in,
@@ -449,8 +452,8 @@
                                     <td class="py-3.5 px-3 tabular-nums whitespace-nowrap">
                                         <p class="font-bold text-primary-dark">
                                             {{ $att->clock_in_at?->format('H:i') ?? '--:--' }} -
-                                            @if ($att->clock_out_at)
-                                            {{ $att->clock_out_at->format('H:i') }}
+                                            @if ($resolvedClockOutAt)
+                                            {{ $resolvedClockOutAt->format('H:i') }}
                                             @elseif ($att->is_missing_clock_out)
                                             <span class="text-danger">Lupa Pulang</span>
                                             @else
@@ -471,11 +474,11 @@
                                         <p class="text-xs text-ink-muted">
                                             {{ $att->distance_in_meters !== null ? $att->distance_in_meters.'m' : 'Sinkron Izin/Cuti' }}
                                         </p>
-                                        @if ($att->clockOutOffice && $att->clockOutOffice->id !== $att->office_id)
+                                        @if ($resolvedClockOutOffice && $resolvedClockOutOffice->id !== $att->office_id)
                                         <p class="text-[11px] font-semibold text-accent-strong mt-0.5">
-                                            Pulang: {{ $att->clockOutOffice->name }}
-                                            @if ($att->distance_out_meters !== null)
-                                            ({{ $att->distance_out_meters }}m)
+                                            Pulang: {{ $resolvedClockOutOffice->name }}
+                                            @if ($resolvedDistanceOut !== null)
+                                            ({{ $resolvedDistanceOut }}m)
                                             @endif
                                         </p>
                                         @endif

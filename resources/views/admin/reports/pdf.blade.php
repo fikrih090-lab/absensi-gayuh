@@ -293,8 +293,13 @@
             @php
             $pdfNotes = [];
             $pdfRequiresMidnight = $att->requiresMidnightCheckpoints();
+            $pdfClockOutAt = $att->resolvedClockOutAt();
+            $pdfClockOutOffice = $att->resolvedClockOutOffice();
             if ($pdfRequiresMidnight) {
             $pdfNotes[] = $att->midnightCompletionLabel();
+            }
+            if ($pdfClockOutOffice && $pdfClockOutOffice->id !== $att->office_id) {
+            $pdfNotes[] = 'Pulang: '.$pdfClockOutOffice->name;
             }
             if ($att->is_missing_clock_out) {
             $pdfNotes[] = 'Tidak Absen Pulang';
@@ -331,7 +336,7 @@
                     @endif
                 </td>
                 <td class="{{ $att->is_missing_clock_out ? 'badge-missing' : '' }}">
-                    {{ $att->clock_out_at?->format('H:i') ?? ($att->is_missing_clock_out ? 'Tidak Absen Pulang' : '-') }}
+                    {{ $pdfClockOutAt?->format('H:i') ?? ($att->is_missing_clock_out ? 'Tidak Absen Pulang' : '-') }}
                 </td>
                 <td>{{ $att->formattedWorkDuration() ?? '-' }}</td>
                 <td class="text-center">{{ $att->late_minutes }} mnt</td>

@@ -32,6 +32,7 @@ class AttendanceReportService
                 'user:id,employee_code,name,division',
                 'office:id,name',
                 'clockOutOffice:id,name',
+                'checkout.office:id,name',
                 'shift:id,name,start_time,end_time,is_overnight',
                 'penalties' => fn ($q) => $q
                     ->where('is_waived', false)
@@ -79,9 +80,10 @@ class AttendanceReportService
         $userIds = $users->pluck('id');
 
         $attendancesByUser = Attendance::query()
+            ->with('checkout:id,attendance_id,checked_out_at,office_id,distance_out_meters,is_late,late_minutes')
             ->whereIn('user_id', $userIds)
             ->betweenDates($startStr, $endStr)
-            ->get(['user_id', 'status', 'clock_in_at', 'clock_out_at', 'is_missing_clock_out', 'late_minutes', 'is_flagged'])
+            ->get(['id', 'user_id', 'status', 'clock_in_at', 'clock_out_at', 'is_missing_clock_out', 'late_minutes', 'is_flagged'])
             ->groupBy('user_id');
 
         $approvedLeaves = LeaveRequest::query()

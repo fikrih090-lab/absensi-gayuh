@@ -48,6 +48,7 @@ class MissingClockOutService
             ->where('work_date', '<', $todayDate)
             ->whereNotNull('clock_in_at')
             ->whereNull('clock_out_at')
+            ->whereDoesntHave('checkout')
             ->where('is_missing_clock_out', false)
             ->chunkById(200, function ($attendances) use (
                 $now,
@@ -69,6 +70,7 @@ class MissingClockOutService
 
                     $result = DB::transaction(function () use ($attendance, $activeRule): array {
                         $locked = Attendance::query()
+                            ->with('checkout')
                             ->whereKey($attendance->id)
                             ->lockForUpdate()
                             ->first();
@@ -76,7 +78,7 @@ class MissingClockOutService
                         if (
                             $locked === null
                             || $locked->clock_in_at === null
-                            || $locked->clock_out_at !== null
+                            || $locked->hasCheckedOut()
                             || $locked->is_missing_clock_out
                         ) {
                             return ['marked' => false, 'penalty_created' => false];

@@ -34,12 +34,12 @@ class DashboardController extends Controller
             ->first();
 
         $openAttendance = $user->attendances()
-            ->with(['shift:id,name,start_time,end_time,late_tolerance_minutes,is_overnight', 'office:id,name'])
+            ->with(['shift:id,name,start_time,end_time,late_tolerance_minutes,is_overnight', 'office:id,name', 'checkout.office:id,name'])
             ->openWithinHours(AttendanceService::OVERNIGHT_WINDOW_HOURS, $today)
             ->first();
 
         $todayAttendance = $openAttendance ?? $user->attendances()
-            ->with(['shift:id,name,start_time,end_time,late_tolerance_minutes,is_overnight', 'office:id,name'])
+            ->with(['shift:id,name,start_time,end_time,late_tolerance_minutes,is_overnight', 'office:id,name', 'checkout.office:id,name'])
             ->forDate($today)
             ->first();
 
@@ -64,7 +64,7 @@ class DashboardController extends Controller
             ->get(['id', 'status', 'late_minutes']);
 
         $recentAttendances = $user->attendances()
-            ->with(['office:id,name', 'shift:id,name'])
+            ->with(['office:id,name', 'checkout.office:id,name', 'shift:id,name'])
             ->latest('work_date')
             ->latest('clock_in_at')
             ->limit(5)

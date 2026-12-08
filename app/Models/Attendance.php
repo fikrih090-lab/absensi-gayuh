@@ -8,10 +8,12 @@ use Carbon\CarbonInterface;
 use Database\Factories\AttendanceFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'user_id',
@@ -149,11 +151,221 @@ class Attendance extends Model
     }
 
     /**
+     * @return HasOne<AttendanceCheckout, $this>
+     */
+    public function checkout(): HasOne
+    {
+        return $this->hasOne(AttendanceCheckout::class, 'attendance_id');
+    }
+
+    /**
      * @return HasMany<AttendanceClockInLog, $this>
      */
     public function clockInLogs(): HasMany
     {
         return $this->hasMany(AttendanceClockInLog::class);
+    }
+
+    /**
+     * Resolve check-out timestamp from the dedicated attendance_checkouts table first, falling back to legacy column.
+     */
+    public function resolvedClockOutAt(): ?CarbonInterface
+    {
+        $checkout = $this->resolveCheckoutRelation();
+
+        if ($checkout?->checked_out_at !== null) {
+            return $checkout->checked_out_at;
+        }
+
+        $raw = $this->getRawOriginal('clock_out_at');
+
+        if ($raw instanceof CarbonInterface) {
+            return $raw;
+        }
+
+        return $raw !== null ? $this->asDateTime($raw) : null;
+    }
+
+    public function resolvedClockOutOffice(): ?OfficeLocation
+    {
+        $checkout = $this->resolveCheckoutRelation();
+
+        if ($checkout !== null) {
+            return $checkout->relationLoaded('office')
+                ? $checkout->office
+                : $checkout->office()->first();
+        }
+
+        if ($this->relationLoaded('clockOutOffice')) {
+            return $this->clockOutOffice;
+        }
+
+        if ($this->getRawOriginal('clock_out_office_id') !== null) {
+            return $this->clockOutOffice()->first();
+        }
+
+        return null;
+    }
+
+    public function resolvedClockOutOfficeId(): ?int
+    {
+        $checkout = $this->resolveCheckoutRelation();
+
+        if ($checkout?->office_id !== null) {
+            return (int) $checkout->office_id;
+        }
+
+        $raw = $this->getRawOriginal('clock_out_office_id');
+
+        return $raw !== null ? (int) $raw : null;
+    }
+
+    public function resolvedDistanceOutMeters(): ?int
+    {
+        $checkout = $this->resolveCheckoutRelation();
+
+        if ($checkout?->distance_out_meters !== null) {
+            return (int) $checkout->distance_out_meters;
+        }
+
+        $raw = $this->getRawOriginal('distance_out_meters');
+
+        return $raw !== null ? (int) $raw : null;
+    }
+
+    public function resolvedLatOut(): ?string
+    {
+        $checkout = $this->resolveCheckoutRelation();
+
+        if ($checkout?->lat_out !== null) {
+            return (string) $checkout->lat_out;
+        }
+
+        $raw = $this->getRawOriginal('lat_out');
+
+        return $raw !== null ? (string) $raw : null;
+    }
+
+    public function resolvedLngOut(): ?string
+    {
+        $checkout = $this->resolveCheckoutRelation();
+
+        if ($checkout?->lng_out !== null) {
+            return (string) $checkout->lng_out;
+        }
+
+        $raw = $this->getRawOriginal('lng_out');
+
+        return $raw !== null ? (string) $raw : null;
+    }
+
+    public function resolvedPhotoOutPath(): ?string
+    {
+        $checkout = $this->resolveCheckoutRelation();
+
+        if ($checkout?->photo_out_path !== null && $checkout->photo_out_path !== '') {
+            return $checkout->photo_out_path;
+        }
+
+        $raw = $this->getRawOriginal('photo_out_path');
+
+        return is_string($raw) && $raw !== '' ? $raw : null;
+    }
+
+    public function hasCheckedOut(): bool
+    {
+        return $this->resolvedClockOutAt() !== null;
+    }
+
+    private function resolveCheckoutRelation(): ?AttendanceCheckout
+    {
+        if ($this->relationLoaded('checkout')) {
+            return $this->getRelation('checkout');
+        }
+
+        if (! $this->exists) {
+            return null;
+        }
+
+        return $this->checkout;
+    }
+
+    /**
+     * Transparently expose check-out timestamp from attendance_checkouts for consumers reading $attendance->clock_out_at.
+     *
+     * @return Attribute<?CarbonInterface, mixed>
+     */
+    protected function clockOutAt(): Attribute
+    {
+        return Attribute::make(
+            get: function (mixed $value): ?CarbonInterface {
+                $checkoutAt = $this->resolveCheckoutRelation()?->checked_out_at;
+                if ($checkoutAt !== null) {
+                    return $checkoutAt;
+                }
+
+                if ($value instanceof CarbonInterface) {
+                    return $value;
+                }
+
+                return $value !== null ? $this->asDateTime($value) : null;
+            },
+        );
+    }
+
+    /**
+     * @return Attribute<?string, mixed>
+     */
+    protected function photoOutPath(): Attribute
+    {
+        return Attribute::make(
+            get: fn (mixed $value): ?string => $this->resolveCheckoutRelation()?->photo_out_path
+                ?? (is_string($value) && $value !== '' ? $value : null),
+        );
+    }
+
+    /**
+     * @return Attribute<?int, mixed>
+     */
+    protected function clockOutOfficeId(): Attribute
+    {
+        return Attribute::make(
+            get: fn (mixed $value): ?int => $this->resolveCheckoutRelation()?->office_id
+                ?? ($value !== null ? (int) $value : null),
+        );
+    }
+
+    /**
+     * @return Attribute<?int, mixed>
+     */
+    protected function distanceOutMeters(): Attribute
+    {
+        return Attribute::make(
+            get: fn (mixed $value): ?int => $this->resolveCheckoutRelation()?->distance_out_meters
+                ?? ($value !== null ? (int) $value : null),
+        );
+    }
+
+    /**
+     * @return Attribute<?string, mixed>
+     */
+    protected function latOut(): Attribute
+    {
+        return Attribute::make(
+            get: fn (mixed $value): ?string => $this->resolveCheckoutRelation()?->lat_out
+                ?? ($value !== null ? (string) $value : null),
+        );
+    }
+
+    /**
+     * @return Attribute<?string, mixed>
+     */
+    protected function lngOut(): Attribute
+    {
+        return Attribute::make(
+            get: fn (mixed $value): ?string => $this->resolveCheckoutRelation()?->lng_out
+                ?? ($value !== null ? (string) $value : null),
+        );
     }
 
     public function photoInUrl(): ?string
@@ -165,7 +377,7 @@ class Attendance extends Model
 
     public function photoOutUrl(): ?string
     {
-        return $this->photo_out_path
+        return $this->resolvedPhotoOutPath() !== null
             ? route('media.attendance', ['attendance' => $this->id, 'type' => 'out'])
             : null;
     }
@@ -218,7 +430,7 @@ class Attendance extends Model
         if ($this->midnight_check_2_at !== null) {
             $steps++;
         }
-        if ($this->clock_out_at !== null) {
+        if ($this->hasCheckedOut()) {
             $steps++;
         }
 
@@ -238,11 +450,13 @@ class Attendance extends Model
 
     public function workDurationMinutes(): ?int
     {
-        if ($this->clock_in_at === null || $this->clock_out_at === null) {
+        $clockOutAt = $this->resolvedClockOutAt();
+
+        if ($this->clock_in_at === null || $clockOutAt === null) {
             return null;
         }
 
-        return (int) max(0, $this->clock_in_at->diffInMinutes($this->clock_out_at, false));
+        return (int) max(0, $this->clock_in_at->diffInMinutes($clockOutAt, false));
     }
 
     public function formattedWorkDuration(): ?string
@@ -311,6 +525,7 @@ class Attendance extends Model
         return $query
             ->whereNotNull('clock_in_at')
             ->whereNull('clock_out_at')
+            ->whereDoesntHave('checkout')
             ->where('is_missing_clock_out', false)
             ->where(function (Builder $sub) use ($now, $hours, $todayDate): void {
                 $sub->where('clock_in_at', '>=', $now->copy()->subHours($hours))

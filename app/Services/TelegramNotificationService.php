@@ -143,6 +143,7 @@ class TelegramNotificationService
             'user:id,employee_code,name,division,role',
             'office:id,name',
             'clockOutOffice:id,name',
+            'checkout.office:id,name',
             'midnightCheck1Office:id,name',
             'midnightCheck2Office:id,name',
             'shift:id,name,start_time,end_time,is_overnight',
@@ -164,7 +165,7 @@ class TelegramNotificationService
         ];
 
         $photoPath = match ($eventType) {
-            'clock_out' => $attendance->photo_out_path,
+            'clock_out' => $attendance->resolvedPhotoOutPath(),
             'midnight_check_1' => $attendance->midnight_check_1_photo_path,
             'midnight_check_2' => $attendance->midnight_check_2_photo_path,
             default => $attendance->photo_in_path,
@@ -342,8 +343,8 @@ class TelegramNotificationService
 
             $timeLabel = $recordedAt?->format('H:i:s') ?? '--:--:--';
             $statusText = $lateMinutes > 0
-                ? "Lewat Target (+{$lateMinutes} menit, Bebas Denda)"
-                : 'Tepat Waktu (Bebas Denda)';
+                ? "Tercatat (+{$lateMinutes} menit, Bebas Denda)"
+                : 'Tercatat (Shift Malam, Bebas Telat & Denda)';
             $distanceLabel = $distance !== null ? " ({$distance}m)" : '';
 
             $lines[] = "<b>Waktu Checkpoint {$slot}:</b> {$timeLabel} WIB";
@@ -356,25 +357,29 @@ class TelegramNotificationService
             }
         } elseif ($isClockOut) {
             $clockInTime = $attendance->clock_in_at?->format('H:i:s') ?? '--:--:--';
-            $clockOutTime = $attendance->clock_out_at?->format('H:i:s') ?? '--:--:--';
+            $clockOutTime = $attendance->resolvedClockOutAt()?->format('H:i:s') ?? '--:--:--';
             $duration = e($attendance->formattedWorkDuration() ?? '-');
-            $clockOutOffice = $attendance->clockOutOffice ?? $office;
+            $clockOutOffice = $attendance->resolvedClockOutOffice() ?? $office;
             $clockOutOfficeName = e($clockOutOffice?->name ?? 'Lokasi Kantor');
-            $distanceOutLabel = $attendance->distance_out_meters !== null
-                ? " ({$attendance->distance_out_meters}m)"
+            $distanceOut = $attendance->resolvedDistanceOutMeters();
+            $distanceOutLabel = $distanceOut !== null
+                ? " ({$distanceOut}m)"
                 : '';
 
             $lines[] = "<b>Jam Masuk / Pulang:</b> {$clockInTime} / {$clockOutTime} WIB";
             $lines[] = "<b>Durasi Kerja:</b> {$duration}";
-            if ($attendance->clockOutOffice !== null && $office !== null && $attendance->clockOutOffice->id !== $office->id) {
+            $lines[] = '<b>Status Pulang:</b> Tercatat (Sesuai Shift)';
+            if ($clockOutOffice !== null && $office !== null && $clockOutOffice->id !== $office->id) {
                 $lines[] = "<b>Lokasi Pulang:</b> {$clockOutOfficeName}{$distanceOutLabel}";
                 $lines[] = "<b>Lokasi Masuk:</b> {$officeName}";
             } else {
                 $lines[] = "<b>Lokasi:</b> {$clockOutOfficeName}{$distanceOutLabel}";
             }
 
-            if ($attendance->lat_out !== null && $attendance->lng_out !== null) {
-                $coords = sprintf('%.6f, %.6f', (float) $attendance->lat_out, (float) $attendance->lng_out);
+            $latOut = $attendance->resolvedLatOut();
+            $lngOut = $attendance->resolvedLngOut();
+            if ($latOut !== null && $lngOut !== null) {
+                $coords = sprintf('%.6f, %.6f', (float) $latOut, (float) $lngOut);
                 $lines[] = "<b>Koordinat:</b> <code>{$coords}</code>";
             }
         } else {
