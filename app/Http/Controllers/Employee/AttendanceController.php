@@ -57,7 +57,7 @@ class AttendanceController extends Controller
         // Always prioritize the active open attendance's shift; otherwise use the current time-based shift context
         // for dynamic shift users so a completed daytime shift does not lock out Night Shift selection.
         $activeShift = $openSession?->shift
-            ?? ($isDynamicShift ? ($shiftContext['shift'] ?? $activeAttendance?->shift) : ($activeAttendance?->shift ?? $shiftContext['shift']))
+            ?? ($isDynamicShift ? ($shiftContext['shift'] ?? $activeAttendance?->shift) : ($activeAttendance?->shift ?? ($shiftContext['shift'] ?? null)))
             ?? null;
 
         $shiftOptions = $isDynamicShift
@@ -139,6 +139,7 @@ class AttendanceController extends Controller
             'data' => [
                 'id' => $attendance->id,
                 'work_date' => $attendance->work_date->toDateString(),
+                'work_date_label' => $attendance->work_date->translatedFormat('d M Y'),
                 'clock_in_at' => $attendance->clock_in_at?->format('H:i:s'),
                 'clock_in_count' => $clockInCount,
                 'is_reclock_in' => $isReclockIn,
@@ -150,6 +151,7 @@ class AttendanceController extends Controller
                 'shift_id' => $attendance->shift_id,
                 'shift_name' => $attendance->shift?->name,
                 'shift_range' => $attendance->shift?->formattedTimeRange(),
+                'shift_tolerance_minutes' => $attendance->shift?->late_tolerance_minutes,
                 'is_overnight' => $attendance->shift?->isOvernightShift() ?? false,
                 'is_night' => $attendance->shift?->isNightShift() ?? false,
                 'min_clock_out_timestamp_ms' => $minClockOutAt !== null ? $minClockOutAt->timestamp * 1000 : null,

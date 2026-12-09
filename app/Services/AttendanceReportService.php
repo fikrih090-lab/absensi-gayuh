@@ -33,6 +33,8 @@ class AttendanceReportService
                 'office:id,name',
                 'clockOutOffice:id,name',
                 'checkout.office:id,name',
+                'midnightCheck1Office:id,name',
+                'midnightCheck2Office:id,name',
                 'shift:id,name,start_time,end_time,is_overnight',
                 'penalties' => fn ($q) => $q
                     ->where('is_waived', false)

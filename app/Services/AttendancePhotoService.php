@@ -213,8 +213,15 @@ class AttendancePhotoService
         if ($detected['mime'] === 'image/webp') {
             $jpegBytes = $this->tryConvertWebpToJpeg($fullPath);
 
-            return $jpegBytes !== null
-                ? ['bytes' => $jpegBytes, 'filename' => "{$basenamePrefix}.jpg", 'mime' => 'image/jpeg']
+            if ($jpegBytes !== null) {
+                return ['bytes' => $jpegBytes, 'filename' => "{$basenamePrefix}.jpg", 'mime' => 'image/jpeg'];
+            }
+
+            // Fallback to raw WebP bytes if server GD/Imagick cannot transcode WebP so sendPhoto can still attempt delivery.
+            $rawBytes = @file_get_contents($fullPath);
+
+            return (is_string($rawBytes) && $rawBytes !== '')
+                ? ['bytes' => $rawBytes, 'filename' => "{$basenamePrefix}.webp", 'mime' => 'image/webp']
                 : null;
         }
 
@@ -231,16 +238,46 @@ class AttendancePhotoService
 
     private function resolveStoredFullPath(?string $relativePath): ?string
     {
-        if ($relativePath === null || trim($relativePath) === '') {
+        if ($relativePath === null) {
             return null;
         }
 
-        foreach (['local', 'public'] as $disk) {
-            if (Storage::disk($disk)->exists($relativePath)) {
-                $fullPath = Storage::disk($disk)->path($relativePath);
+        $trimmed = trim($relativePath);
+        if ($trimmed === '') {
+            return null;
+        }
 
-                if (is_file($fullPath) && is_readable($fullPath)) {
-                    return $fullPath;
+        if (is_file($trimmed) && is_readable($trimmed)) {
+            return $trimmed;
+        }
+
+        $normalized = ltrim(str_replace('\\', '/', $trimmed), '/');
+        $candidates = array_values(array_unique(array_filter([
+            $normalized,
+            preg_replace('#^(storage|public|app/private|app/public)/#', '', $normalized),
+            preg_replace('#^storage/app/(private|public)/#', '', $normalized),
+        ])));
+
+        foreach ($candidates as $candidate) {
+            foreach (['local', 'public'] as $disk) {
+                if (Storage::disk($disk)->exists($candidate)) {
+                    $fullPath = Storage::disk($disk)->path($candidate);
+
+                    if (is_file($fullPath) && is_readable($fullPath)) {
+                        return $fullPath;
+                    }
+                }
+            }
+
+            foreach ([
+                storage_path('app/private/'.$candidate),
+                storage_path('app/'.$candidate),
+                storage_path('app/public/'.$candidate),
+                public_path('storage/'.$candidate),
+                public_path($candidate),
+            ] as $directPath) {
+                if (is_file($directPath) && is_readable($directPath)) {
+                    return $directPath;
                 }
             }
         }

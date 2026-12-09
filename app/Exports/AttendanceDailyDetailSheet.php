@@ -100,20 +100,14 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
 
         $midnight1Label = '-';
         if ($row->midnight_check_1_at !== null) {
-            $suffix = $row->midnight_check_1_late_minutes > 0
-                ? " (+{$row->midnight_check_1_late_minutes} mnt, Bebas Denda)"
-                : ' (Tercatat, Bebas Telat)';
-            $midnight1Label = $row->midnight_check_1_at->format('Y-m-d H:i:s').$suffix;
+            $midnight1Label = $row->midnight_check_1_at->format('Y-m-d H:i:s').' (Tercatat, Bebas Telat)';
         } elseif ($requiresMidnight) {
             $midnight1Label = 'Belum Diisi';
         }
 
         $midnight2Label = '-';
         if ($row->midnight_check_2_at !== null) {
-            $suffix = $row->midnight_check_2_late_minutes > 0
-                ? " (+{$row->midnight_check_2_late_minutes} mnt, Bebas Denda)"
-                : ' (Tercatat, Bebas Telat)';
-            $midnight2Label = $row->midnight_check_2_at->format('Y-m-d H:i:s').$suffix;
+            $midnight2Label = $row->midnight_check_2_at->format('Y-m-d H:i:s').' (Tercatat, Bebas Telat)';
         } elseif ($requiresMidnight) {
             $midnight2Label = 'Belum Diisi';
         }

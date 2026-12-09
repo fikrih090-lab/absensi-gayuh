@@ -75,7 +75,11 @@ class AttendanceService
 
         $yesterdaySchedule = $schedules->get($yesterdayDate);
 
-        if ($yesterdaySchedule?->shift !== null && $yesterdaySchedule->shift->isNightShift()) {
+        if (
+            $yesterdaySchedule?->shift !== null
+            && $yesterdaySchedule->shift->isNightShift()
+            && ! $yesterdaySchedule->shift->startsAtOrAfterMidnight()
+        ) {
             $overnightEndAt = $yesterdaySchedule->shift->windowBoundsForWorkDate(
                 $yesterdayDate,
                 $moment->getTimezone()->getName()
@@ -232,6 +236,7 @@ class AttendanceService
         $timezone = $moment->getTimezone()->getName();
         $todayDate = $moment->toDateString();
         $yesterdayDate = $moment->subDay()->toDateString();
+        $tomorrowDate = $moment->addDay()->toDateString();
 
         if ($requestedShiftId !== null) {
             /** @var Shift|null $requestedShift */
@@ -245,7 +250,11 @@ class AttendanceService
 
             $workDate = $todayDate;
 
-            if ($requestedShift->isNightShift()) {
+            if ($requestedShift->startsAtOrAfterMidnight()) {
+                // For 00:00 - 08:00 Night Shifts, early clock-ins in the evening (>= 18:00) belong to tomorrow's shift date;
+                // clock-ins from 00:00 - 11:59 belong to today's shift date.
+                $workDate = $moment->hour >= 18 ? $tomorrowDate : $todayDate;
+            } elseif ($requestedShift->isNightShift()) {
                 $yesterdayEnd = $requestedShift->windowBoundsForWorkDate($yesterdayDate, $timezone)['end'];
                 $isBeforeNoon = $moment->hour < 12;
                 $yesterdayAttendance = $user->attendances()->with('checkout')->forDate($yesterdayDate)->first();
@@ -260,6 +269,55 @@ class AttendanceService
             return [
                 'work_date' => $workDate,
                 'shift' => $requestedShift,
+            ];
+        }
+
+        // Respect saved division/individual ShiftSchedule for NOC, Helpdesk, and Admin when no manual override shift_id was submitted.
+        $schedules = $user->shiftSchedules()
+            ->with('shift')
+            ->whereIn('work_date', [$yesterdayDate, $todayDate, $tomorrowDate])
+            ->get()
+            ->keyBy(fn ($schedule): string => $schedule->work_date->toDateString());
+
+        $yesterdaySchedule = $schedules->get($yesterdayDate);
+        if (
+            $yesterdaySchedule?->shift !== null
+            && $yesterdaySchedule->shift->isNightShift()
+            && ! $yesterdaySchedule->shift->startsAtOrAfterMidnight()
+            && $rotationalShifts->contains('id', $yesterdaySchedule->shift->id)
+        ) {
+            $yesterdayEnd = $yesterdaySchedule->shift->windowBoundsForWorkDate($yesterdayDate, $timezone)['end'];
+            $isBeforeNoon = $moment->hour < 12;
+            $yesterdayAttendance = $user->attendances()->with('checkout')->forDate($yesterdayDate)->first();
+            $canAttachToYesterday = $yesterdayAttendance === null
+                || ($yesterdayAttendance->clock_in_at !== null && ! $yesterdayAttendance->hasCheckedOut() && ! $yesterdayAttendance->is_missing_clock_out);
+
+            if ($canAttachToYesterday && ($moment->lessThanOrEqualTo($yesterdayEnd) || $isBeforeNoon)) {
+                return [
+                    'work_date' => $yesterdayDate,
+                    'shift' => $yesterdaySchedule->shift,
+                ];
+            }
+        }
+
+        $tomorrowSchedule = $schedules->get($tomorrowDate);
+        if (
+            $moment->hour >= 18
+            && $tomorrowSchedule?->shift !== null
+            && $tomorrowSchedule->shift->startsAtOrAfterMidnight()
+            && $rotationalShifts->contains('id', $tomorrowSchedule->shift->id)
+        ) {
+            return [
+                'work_date' => $tomorrowDate,
+                'shift' => $tomorrowSchedule->shift,
+            ];
+        }
+
+        $todaySchedule = $schedules->get($todayDate);
+        if ($todaySchedule?->shift !== null && $rotationalShifts->contains('id', $todaySchedule->shift->id)) {
+            return [
+                'work_date' => $todayDate,
+                'shift' => $todaySchedule->shift,
             ];
         }
 
@@ -297,12 +355,17 @@ class AttendanceService
         $timezone = $moment->getTimezone()->getName();
         $todayDate = $moment->toDateString();
         $yesterdayDate = $moment->subDay()->toDateString();
+        $tomorrowDate = $moment->addDay()->toDateString();
         $candidates = collect();
 
         foreach ($rotationalShifts as $shift) {
-            $datesToEvaluate = $shift->isOvernightShift()
-                ? [$yesterdayDate, $todayDate]
-                : [$todayDate];
+            if ($shift->startsAtOrAfterMidnight()) {
+                $datesToEvaluate = [$todayDate, $tomorrowDate];
+            } elseif ($shift->isOvernightShift()) {
+                $datesToEvaluate = [$yesterdayDate, $todayDate];
+            } else {
+                $datesToEvaluate = [$todayDate];
+            }
 
             foreach ($datesToEvaluate as $workDate) {
                 $bounds = $shift->windowBoundsForWorkDate($workDate, $timezone);
@@ -421,6 +484,17 @@ class AttendanceService
 
         $shiftStartAt = CarbonImmutable::parse($workDate.' '.$shift->start_time, $timezone);
 
+        // Early clock-in in the late evening (>= 18:00) for a 00:00 - 08:00 Night Shift is strictly before shift start (never late).
+        if ($shift->startsAtOrAfterMidnight() && $actualClockIn->hour >= 18) {
+            $nextStartAt = $workDate === $actualClockIn->toDateString()
+                ? $shiftStartAt->addDay()
+                : $shiftStartAt;
+
+            if ($actualClockIn->lessThanOrEqualTo($nextStartAt)) {
+                return 0;
+            }
+        }
+
         if ($actualClockIn->lessThanOrEqualTo($shiftStartAt)) {
             return 0;
         }
@@ -506,16 +580,32 @@ class AttendanceService
 
                 $openSession = $this->findActiveOpenSession($user, $now);
 
-                if ($openSession !== null && $openSession->work_date->toDateString() !== $workDate) {
-                    throw ValidationException::withMessages([
-                        'attendance' => 'Anda masih memiliki sesi absensi masuk sebelumnya yang belum pulang. Lakukan absen pulang terlebih dahulu.',
-                    ]);
-                }
-
                 $existingAttendance = $user->attendances()
                     ->forDate($workDate)
                     ->lockForUpdate()
                     ->first();
+
+                if ($openSession !== null && $openSession->work_date->toDateString() !== $workDate) {
+                    $canCorrectWrongShiftAcrossDate = $user->hasDynamicShiftRotation()
+                        && $existingAttendance === null
+                        && (int) $openSession->shift_id !== (int) $shift->id
+                        && ! $openSession->hasCheckedOut()
+                        && $openSession->midnight_check_1_at === null
+                        && $openSession->midnight_check_2_at === null
+                        && $openSession->clock_in_at !== null
+                        && $openSession->clock_in_at->diffInMinutes($now, false) <= 180;
+
+                    if ($canCorrectWrongShiftAcrossDate) {
+                        $existingAttendance = Attendance::query()
+                            ->whereKey($openSession->id)
+                            ->lockForUpdate()
+                            ->first();
+                    } else {
+                        throw ValidationException::withMessages([
+                            'attendance' => 'Anda masih memiliki sesi absensi masuk sebelumnya yang belum pulang. Lakukan absen pulang terlebih dahulu.',
+                        ]);
+                    }
+                }
 
                 if (
                     $existingAttendance !== null
@@ -542,6 +632,7 @@ class AttendanceService
                         'office_id' => $office->id,
                         'clock_out_office_id' => null,
                         'shift_id' => $shift->id,
+                        'work_date' => $workDate,
                         'clock_in_at' => $now,
                         'clock_in_count' => $nextAttempt,
                         'clock_out_at' => null,

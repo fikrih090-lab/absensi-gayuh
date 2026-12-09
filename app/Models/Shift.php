@@ -53,9 +53,21 @@ class Shift extends Model
         return (bool) $this->is_overnight || ((string) $this->end_time <= (string) $this->start_time);
     }
 
+    /**
+     * Detect Night Shifts whose schedule starts at/after midnight (e.g. 00:00 - 08:00 or 00:00 - 07:00)
+     * and ends the same morning rather than starting in the late evening.
+     */
+    public function startsAtOrAfterMidnight(): bool
+    {
+        $start = substr((string) $this->start_time, 0, 8);
+        $end = substr((string) $this->end_time, 0, 8);
+
+        return $start < '06:00:00' && $end > $start && $end <= '12:00:00';
+    }
+
     public function isNightShift(): bool
     {
-        if ($this->isOvernightShift()) {
+        if ($this->isOvernightShift() || $this->startsAtOrAfterMidnight()) {
             return true;
         }
 
@@ -87,8 +99,9 @@ class Shift extends Model
     {
         $start = substr((string) $this->start_time, 0, 5);
         $end = substr((string) $this->end_time, 0, 5);
+        $crossesNextDay = $this->isOvernightShift() && ! $this->startsAtOrAfterMidnight() && ((string) $this->end_time <= (string) $this->start_time);
 
-        return $this->isOvernightShift()
+        return $crossesNextDay
             ? "{$start} - {$end} (+1 hari)"
             : "{$start} - {$end}";
     }

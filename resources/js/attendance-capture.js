@@ -1,4 +1,5 @@
 import { formatWibDateTime, formatWibLongDate, formatWibTime } from './wib-clock';
+import { createFaceDetector } from './face-detector';
 
 const EARTH_RADIUS_METERS = 6371000;
 const MAX_GPS_ACCURACY_METERS = 100;
@@ -69,6 +70,7 @@ function register(Alpine) {
         activeShiftName: config.activeShiftName || null,
         activeShiftRange: config.activeShiftRange || null,
         activeShiftIsNight: Boolean(config.activeShiftIsNight),
+        activeWorkDateLabel: config.activeWorkDateLabel || '',
         minClockOutTimestampMs: config.minClockOutTimestampMs ? Number(config.minClockOutTimestampMs) : null,
         minClockOutLabel: config.minClockOutLabel || null,
         hasMidnightDivision: Boolean(config.hasMidnightDivision),
@@ -89,6 +91,7 @@ function register(Alpine) {
         brandLogoUrl: config.brandLogoUrl || null,
         brandLogoFallbackUrl: config.brandLogoFallbackUrl || null,
         brandLogoImage: null,
+        faceModelUrl: config.faceModelUrl || '/models/face-api',
 
         serverMs: Number(config.serverTimestampMs) || Date.now(),
         clockTimer: null,
@@ -100,6 +103,15 @@ function register(Alpine) {
         stream: null,
         cameraStatus: 'idle',
         cameraError: null,
+
+        faceDetector: null,
+        faceDetectorStatus: 'idle',
+        faceDetectorEngine: null,
+        faceDetected: false,
+        faceCount: 0,
+        faceWarningAcknowledged: false,
+        faceLoopTimer: null,
+        faceLoopSessionId: 0,
 
         zoomSupported: false,
         zoomMin: 1,
@@ -187,6 +199,24 @@ function register(Alpine) {
 
         get formattedZoomLabel() {
             return `${Number(this.zoomValue || 1).toFixed(1)}x`;
+        },
+
+        get faceStatusLabel() {
+            if (this.facingMode !== 'user') {
+                return 'Kamera belakang aktif';
+            }
+            if (this.faceDetectorStatus === 'loading') {
+                return 'Menyiapkan deteksi wajah...';
+            }
+            if (this.faceDetectorStatus === 'fallback') {
+                return 'Deteksi wajah tidak didukung browser ini (mode standar)';
+            }
+            if (this.faceDetectorStatus === 'ready') {
+                return this.faceDetected
+                    ? (this.faceCount > 1 ? `Wajah terdeteksi (${this.faceCount})` : 'Wajah terdeteksi')
+                    : 'Arahkan wajah ke kamera';
+            }
+            return 'Arahkan wajah ke kamera';
         },
 
         get withinRadius() {
@@ -277,6 +307,9 @@ function register(Alpine) {
             const night = this.nightShiftOption;
             if (night && !this.submitting) {
                 this.selectedShiftId = Number(night.id);
+                if (this.hasOpenSession && this.selectedAction !== 'clock_in') {
+                    this.selectedAction = 'clock_in';
+                }
             }
         },
 
@@ -509,6 +542,10 @@ function register(Alpine) {
                 return;
             }
             this.selectedShiftId = Number(option.id);
+            if (this.hasOpenSession && this.selectedAction !== 'clock_in') {
+                this.selectedAction = 'clock_in';
+            }
+            this.submitError = null;
         },
 
         async openCameraForSelectedAction() {
@@ -684,8 +721,11 @@ function register(Alpine) {
                 }
 
                 this.cameraStatus = 'ready';
+                this.faceWarningAcknowledged = false;
+                this.startFaceDetection();
                 return true;
             } catch (err) {
+                this.stopFaceDetection();
                 this.cameraStatus = 'error';
                 if (err?.name === 'NotAllowedError') {
                     this.cameraError = 'Izin kamera ditolak. Aktifkan izin kamera di pengaturan browser lalu tekan Coba Aktifkan Lagi.';
@@ -699,6 +739,7 @@ function register(Alpine) {
         },
 
         stopCamera() {
+            this.stopFaceDetection();
             if (this.stream) {
                 this.stream.getTracks().forEach((track) => track.stop());
                 this.stream = null;
@@ -707,6 +748,183 @@ function register(Alpine) {
                 this.$refs.videoEl.srcObject = null;
             }
             this.resetZoomState();
+        },
+
+        clearFaceOverlay() {
+            const overlay = this.$refs?.faceOverlayEl;
+            if (!overlay) {
+                return;
+            }
+            const ctx = overlay.getContext('2d');
+            if (ctx) {
+                ctx.clearRect(0, 0, overlay.width, overlay.height);
+            }
+        },
+
+        drawFaceBoundingBoxes(boxes) {
+            const overlay = this.$refs?.faceOverlayEl;
+            const video = this.$refs?.videoEl;
+            if (!overlay || !video || !video.videoWidth || !video.videoHeight) {
+                return;
+            }
+
+            const rect = overlay.getBoundingClientRect();
+            const viewW = Math.round(rect.width);
+            const viewH = Math.round(rect.height);
+            if (viewW <= 0 || viewH <= 0) {
+                return;
+            }
+
+            if (overlay.width !== viewW || overlay.height !== viewH) {
+                overlay.width = viewW;
+                overlay.height = viewH;
+            }
+
+            const ctx = overlay.getContext('2d');
+            if (!ctx) {
+                return;
+            }
+
+            ctx.clearRect(0, 0, viewW, viewH);
+
+            if (!Array.isArray(boxes) || boxes.length === 0) {
+                return;
+            }
+
+            // Align raw video box coordinates to the object-contain video frame (and front-camera horizontal mirror).
+            const scale = Math.min(viewW / video.videoWidth, viewH / video.videoHeight);
+            const renderW = video.videoWidth * scale;
+            const renderH = video.videoHeight * scale;
+            const offsetX = (viewW - renderW) / 2;
+            const offsetY = (viewH - renderH) / 2;
+            const mirrored = this.facingMode === 'user';
+
+            ctx.save();
+            ctx.strokeStyle = '#34D399';
+            ctx.lineWidth = 3;
+            ctx.lineCap = 'round';
+            ctx.fillStyle = 'rgba(52, 211, 153, 0.10)';
+
+            boxes.forEach((box) => {
+                const drawW = box.width * scale;
+                const drawH = box.height * scale;
+                const rawX = box.x * scale;
+                const drawX = mirrored
+                    ? offsetX + (renderW - (rawX + drawW))
+                    : offsetX + rawX;
+                const drawY = offsetY + box.y * scale;
+                const corner = Math.max(14, Math.min(28, Math.round(Math.min(drawW, drawH) * 0.22)));
+
+                drawRoundedRectPath(ctx, drawX, drawY, drawW, drawH, 12);
+                ctx.fill();
+
+                ctx.beginPath();
+                // Top-left
+                ctx.moveTo(drawX, drawY + corner);
+                ctx.lineTo(drawX, drawY);
+                ctx.lineTo(drawX + corner, drawY);
+                // Top-right
+                ctx.moveTo(drawX + drawW - corner, drawY);
+                ctx.lineTo(drawX + drawW, drawY);
+                ctx.lineTo(drawX + drawW, drawY + corner);
+                // Bottom-right
+                ctx.moveTo(drawX + drawW, drawY + drawH - corner);
+                ctx.lineTo(drawX + drawW, drawY + drawH);
+                ctx.lineTo(drawX + drawW - corner, drawY + drawH);
+                // Bottom-left
+                ctx.moveTo(drawX + corner, drawY + drawH);
+                ctx.lineTo(drawX, drawY + drawH);
+                ctx.lineTo(drawX, drawY + drawH - corner);
+                ctx.stroke();
+            });
+
+            ctx.restore();
+        },
+
+        async startFaceDetection() {
+            this.stopFaceDetection();
+
+            if (!this.cameraOpen || this.cameraStatus !== 'ready') {
+                return;
+            }
+
+            if (this.facingMode !== 'user') {
+                this.faceDetectorStatus = 'idle';
+                return;
+            }
+
+            const sessionId = ++this.faceLoopSessionId;
+            this.faceDetectorStatus = 'loading';
+            this.faceDetected = false;
+            this.faceCount = 0;
+
+            if (!this.faceDetector) {
+                this.faceDetector = createFaceDetector(this.faceModelUrl);
+            }
+
+            const initResult = await this.faceDetector.init();
+            if (sessionId !== this.faceLoopSessionId || !this.cameraOpen) {
+                return;
+            }
+
+            this.faceDetectorEngine = initResult.engine;
+            if (!initResult.ready) {
+                this.faceDetectorStatus = 'fallback';
+                return;
+            }
+
+            this.faceDetectorStatus = 'ready';
+
+            const runTick = async () => {
+                if (sessionId !== this.faceLoopSessionId || !this.cameraOpen || this.submitting) {
+                    return;
+                }
+
+                const video = this.$refs?.videoEl;
+                if (video && video.readyState >= 2) {
+                    const result = await this.faceDetector.detect(video);
+                    if (sessionId !== this.faceLoopSessionId || !this.cameraOpen) {
+                        return;
+                    }
+
+                    if (result.fallback) {
+                        this.faceDetectorStatus = 'fallback';
+                        this.faceDetectorEngine = 'fallback';
+                        this.faceDetected = false;
+                        this.faceCount = 0;
+                        this.clearFaceOverlay();
+                        return;
+                    }
+
+                    this.faceDetectorEngine = result.engine;
+                    this.faceCount = result.boxes.length;
+                    this.faceDetected = result.boxes.length > 0;
+                    if (this.faceDetected) {
+                        this.faceWarningAcknowledged = false;
+                        if (this.submitError && this.submitError.includes('Wajah belum terdeteksi')) {
+                            this.submitError = null;
+                        }
+                    }
+                    this.drawFaceBoundingBoxes(result.boxes);
+                }
+
+                if (sessionId === this.faceLoopSessionId && this.cameraOpen) {
+                    this.faceLoopTimer = window.setTimeout(runTick, 280);
+                }
+            };
+
+            runTick();
+        },
+
+        stopFaceDetection() {
+            this.faceLoopSessionId += 1;
+            if (this.faceLoopTimer) {
+                window.clearTimeout(this.faceLoopTimer);
+                this.faceLoopTimer = null;
+            }
+            this.faceDetected = false;
+            this.faceCount = 0;
+            this.clearFaceOverlay();
         },
 
         refreshLocation() {
@@ -984,10 +1202,35 @@ function register(Alpine) {
                 return;
             }
 
+            // When front camera face detector is active and no face is detected yet, run one immediate verification check
+            // and warn gently on the first tap without permanently locking out employees in low-light environments.
+            if (
+                this.facingMode === 'user' &&
+                this.faceDetectorStatus === 'ready' &&
+                !this.faceDetected &&
+                !this.faceWarningAcknowledged &&
+                this.faceDetector &&
+                this.$refs?.videoEl
+            ) {
+                const liveCheck = await this.faceDetector.detect(this.$refs.videoEl);
+                if (liveCheck.fallback) {
+                    this.faceDetectorStatus = 'fallback';
+                } else if (liveCheck.boxes.length > 0) {
+                    this.faceDetected = true;
+                    this.faceCount = liveCheck.boxes.length;
+                    this.drawFaceBoundingBoxes(liveCheck.boxes);
+                } else {
+                    this.faceWarningAcknowledged = true;
+                    this.submitError = 'Wajah belum terdeteksi jelas. Arahkan wajah ke kamera lalu tekan Ambil Foto lagi (atau tekan sekali lagi untuk tetap memotret).';
+                    return;
+                }
+            }
+
             const action = this.selectedAction;
             this.submitting = true;
             this.submitError = null;
             this.submitSuccess = null;
+            this.stopFaceDetection();
 
             try {
                 const captured = await this.renderWatermarkedPhoto();
@@ -1046,6 +1289,9 @@ function register(Alpine) {
                 if (action === 'clock_in') {
                     this.hasOpenSession = true;
                     this.sessionState = 'clock_out';
+                    if (payload?.data?.work_date_label) {
+                        this.activeWorkDateLabel = payload.data.work_date_label;
+                    }
                     this.activeClockInAt = payload?.data?.clock_in_at || this.activeClockInAt;
                     this.activeClockOutAt = null;
                     this.activeClockOutOfficeName = null;
@@ -1092,6 +1338,9 @@ function register(Alpine) {
                 this.submitError = err?.message || 'Terjadi kendala saat mengambil foto atau menghubungi server.';
             } finally {
                 this.submitting = false;
+                if (this.cameraOpen && this.cameraStatus === 'ready' && this.facingMode === 'user') {
+                    this.startFaceDetection();
+                }
             }
         },
     }));

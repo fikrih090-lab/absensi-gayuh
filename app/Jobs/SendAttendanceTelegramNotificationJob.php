@@ -33,6 +33,10 @@ class SendAttendanceTelegramNotificationJob implements ShouldQueue
             ->with([
                 'user:id,employee_code,name,division,role',
                 'office:id,name',
+                'clockOutOffice:id,name',
+                'checkout.office:id,name',
+                'midnightCheck1Office:id,name',
+                'midnightCheck2Office:id,name',
                 'shift:id,name,start_time,end_time,is_overnight',
             ])
             ->find($this->attendanceId);

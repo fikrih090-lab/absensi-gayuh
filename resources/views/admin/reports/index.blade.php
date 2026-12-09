@@ -2,6 +2,8 @@
     <div
         x-data="{
             tab: @js(request()->query('tab') === 'detail' ? 'detail' : 'summary'),
+            detailOpen: false,
+            detailRow: null,
             createOpen: false,
             editOpen: false,
             deleteOpen: false,
@@ -35,6 +37,10 @@
                 confirmIrreversible: false,
                 confirmKeyword: '',
             },
+            openDetail(payload) {
+                this.detailRow = payload;
+                this.detailOpen = true;
+            },
             openEdit(payload) {
                 this.editForm = Object.assign({}, this.editForm, payload);
                 this.editOpen = true;
@@ -52,7 +58,7 @@
                     && String(this.clearForm.confirmKeyword || '').trim().toUpperCase() === this.clearKeywordExpected;
             },
         }"
-        @keydown.escape.window="createOpen = false; editOpen = false; deleteOpen = false; clearAllOpen = false"
+        @keydown.escape.window="detailOpen = false; createOpen = false; editOpen = false; deleteOpen = false; clearAllOpen = false"
         class="space-y-6">
         <div class="rounded-2xl bg-surface p-5 border border-border space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3">
@@ -284,9 +290,7 @@
                                 <th class="px-3 py-3.5 font-bold">Status</th>
                                 <th class="px-3 py-3.5 font-bold text-right">Denda (Rp)</th>
                                 <th class="px-4 py-3.5 font-bold">Catatan</th>
-                                @if ($canManageReports ?? false)
                                 <th class="px-4 py-3.5 font-bold text-right">Aksi</th>
-                                @endif
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-border tabular-nums">
@@ -298,10 +302,55 @@
                             $rowMidnightTargets = $att->midnightCheckpointTargets();
                             $rowClockOutAt = $att->resolvedClockOutAt();
                             $rowClockOutOffice = $att->resolvedClockOutOffice();
+                            $rowDistanceOut = $att->resolvedDistanceOutMeters();
                             $rowIsMissingClockOut = $att->is_missing_clock_out && $rowClockOutAt === null;
                             $rowIsCrossDayCheckout = $rowClockOutAt !== null && $rowClockOutAt->toDateString() !== $att->work_date->toDateString();
+                            $detailPayload = [
+                                'employeeName' => $att->user?->name ?? '-',
+                                'employeeCode' => $att->user?->employee_code ?? '-',
+                                'division' => $att->user?->division ?? '-',
+                                'dateLabel' => $att->work_date->translatedFormat('l, d F Y'),
+                                'shiftName' => $att->shift?->name ?? '-',
+                                'shiftRange' => $att->shift?->formattedTimeRange() ?? '-',
+                                'isNightShift' => (bool) ($att->shift?->isNightShift() ?? false),
+                                'clockIn' => $att->clock_in_at?->format('H:i:s') ?? '--:--',
+                                'clockOut' => $rowClockOutAt
+                                    ? $rowClockOutAt->format('H:i:s').($rowIsCrossDayCheckout ? ' (+1h)' : '')
+                                    : ($rowIsMissingClockOut ? 'Tidak Absen Pulang' : 'Belum Pulang'),
+                                'hasCheckedOut' => $rowClockOutAt !== null,
+                                'workDuration' => $att->formattedWorkDuration() ?? '-',
+                                'statusLabel' => $att->status->label(),
+                                'lateMinutes' => (int) ($att->late_minutes ?? 0),
+                                'officeIn' => $att->office?->name ?? '-',
+                                'distanceIn' => $att->distance_in_meters,
+                                'accuracyIn' => $att->accuracy_in,
+                                'latIn' => $att->lat_in,
+                                'lngIn' => $att->lng_in,
+                                'officeOut' => $rowClockOutOffice?->name,
+                                'distanceOut' => $rowDistanceOut,
+                                'isMissingClockOut' => $rowIsMissingClockOut,
+                                'isFlagged' => (bool) $att->is_flagged,
+                                'flagReason' => $att->flag_reason,
+                                'notes' => $att->notes,
+                                'penaltyFormatted' => 'Rp '.number_format($rowPenalty, 0, ',', '.'),
+                                'leaveDeductDays' => $rowLeaveDeduct,
+                                'photoInUrl' => $att->photoInUrl(),
+                                'photoOutUrl' => $att->photoOutUrl(),
+                                'requiresMidnight' => $rowRequiresMidnight,
+                                'midnightCompletion' => $att->midnightCompletionLabel(),
+                                'midnight1Target' => $rowMidnightTargets[1] ?? null,
+                                'midnight1At' => $att->midnight_check_1_at?->format('H:i:s'),
+                                'midnight1Office' => ($att->midnightCheck1Office ?? $att->office)?->name,
+                                'midnight1PhotoUrl' => $att->photoMidnightCheck1Url(),
+                                'midnight2Target' => $rowMidnightTargets[2] ?? null,
+                                'midnight2At' => $att->midnight_check_2_at?->format('H:i:s'),
+                                'midnight2Office' => ($att->midnightCheck2Office ?? $att->office)?->name,
+                                'midnight2PhotoUrl' => $att->photoMidnightCheck2Url(),
+                            ];
                             @endphp
-                            <tr @class(['hover:bg-surface-subtle transition', 'bg-danger-soft/35'=> $rowIsMissingClockOut])>
+                            <tr
+                                @click="openDetail(@js($detailPayload))"
+                                @class(['hover:bg-surface-subtle transition cursor-pointer', 'bg-danger-soft/35'=> $rowIsMissingClockOut])>
                                 <td class="px-4 py-3 font-bold text-primary-dark">{{ $att->work_date->format('d M Y') }}</td>
                                 <td class="px-4 py-3">
                                     <p class="font-bold text-primary-dark">{{ $att->user?->name }}</p>
@@ -312,9 +361,7 @@
                                 <td class="px-3 py-3">
                                     @if ($att->midnight_check_1_at)
                                     <p class="font-bold text-primary-dark">{{ $att->midnight_check_1_at->format('H:i') }}</p>
-                                    <p class="text-[11px] text-ink-muted">
-                                        {{ $att->midnight_check_1_late_minutes > 0 ? '+'.$att->midnight_check_1_late_minutes.' mnt (Rp 0)' : 'Bebas Telat (Rp 0)' }}
-                                    </p>
+                                    <p class="text-[11px] text-ink-muted">Bebas Telat (Rp 0)</p>
                                     @elseif ($rowRequiresMidnight)
                                     <span class="text-ink-muted">Belum ({{ $rowMidnightTargets[1] ?? '-' }})</span>
                                     @else
@@ -324,9 +371,7 @@
                                 <td class="px-3 py-3">
                                     @if ($att->midnight_check_2_at)
                                     <p class="font-bold text-primary-dark">{{ $att->midnight_check_2_at->format('H:i') }}</p>
-                                    <p class="text-[11px] text-ink-muted">
-                                        {{ $att->midnight_check_2_late_minutes > 0 ? '+'.$att->midnight_check_2_late_minutes.' mnt (Rp 0)' : 'Bebas Telat (Rp 0)' }}
-                                    </p>
+                                    <p class="text-[11px] text-ink-muted">Bebas Telat (Rp 0)</p>
                                     @elseif ($rowRequiresMidnight)
                                     <span class="text-ink-muted">Belum ({{ $rowMidnightTargets[2] ?? '-' }})</span>
                                     @else
@@ -385,34 +430,40 @@
                                     @endphp
                                     {{ $notes !== [] ? implode('; ', $notes) : ($att->distance_in_meters !== null ? $att->distance_in_meters.'m' : '-') }}
                                 </td>
-                                @if ($canManageReports ?? false)
-                                @php
-                                $editPayload = [
-                                    'id' => $att->id,
-                                    'updateUrl' => route('admin.reports.records.update', $att),
-                                    'employeeName' => $att->user?->name ?? '-',
-                                    'employeeCode' => $att->user?->employee_code ?? '-',
-                                    'workDateLabel' => $att->work_date->translatedFormat('d M Y'),
-                                    'shiftId' => (string) ($att->shift_id ?? ''),
-                                    'officeId' => (string) ($att->office_id ?? ''),
-                                    'clockInTime' => $att->clock_in_at?->format('H:i') ?? '',
-                                    'clockOutTime' => $rowClockOutAt?->format('H:i') ?? '',
-                                    'status' => $att->status->value,
-                                    'lateMinutes' => (int) ($att->late_minutes ?? 0),
-                                    'notes' => (string) ($att->notes ?? ''),
-                                ];
-                                $deletePayload = [
-                                    'id' => $att->id,
-                                    'deleteUrl' => route('admin.reports.records.destroy', $att),
-                                    'employeeName' => ($att->user?->name ?? '-').' ('.($att->user?->employee_code ?? '-').')',
-                                    'workDateLabel' => $att->work_date->translatedFormat('d M Y'),
-                                    'shiftName' => $att->shift?->name ?? '-',
-                                    'clockInLabel' => $att->clock_in_at?->format('H:i') ?? '-',
-                                    'clockOutLabel' => $rowClockOutAt?->format('H:i') ?? '-',
-                                ];
-                                @endphp
-                                <td class="px-4 py-3 text-right whitespace-nowrap">
+                                <td class="px-4 py-3 text-right whitespace-nowrap" @click.stop>
                                     <div class="inline-flex items-center gap-1.5">
+                                        <button
+                                            type="button"
+                                            @click="openDetail(@js($detailPayload))"
+                                            class="min-h-[36px] rounded-lg bg-accent-soft hover:bg-accent text-primary-dark px-3 py-1.5 text-[11px] font-bold transition cursor-pointer">
+                                            Detail
+                                        </button>
+                                        @if ($canManageReports ?? false)
+                                        @php
+                                        $editPayload = [
+                                            'id' => $att->id,
+                                            'updateUrl' => route('admin.reports.records.update', $att),
+                                            'employeeName' => $att->user?->name ?? '-',
+                                            'employeeCode' => $att->user?->employee_code ?? '-',
+                                            'workDateLabel' => $att->work_date->translatedFormat('d M Y'),
+                                            'shiftId' => (string) ($att->shift_id ?? ''),
+                                            'officeId' => (string) ($att->office_id ?? ''),
+                                            'clockInTime' => $att->clock_in_at?->format('H:i') ?? '',
+                                            'clockOutTime' => $rowClockOutAt?->format('H:i') ?? '',
+                                            'status' => $att->status->value,
+                                            'lateMinutes' => (int) ($att->late_minutes ?? 0),
+                                            'notes' => (string) ($att->notes ?? ''),
+                                        ];
+                                        $deletePayload = [
+                                            'id' => $att->id,
+                                            'deleteUrl' => route('admin.reports.records.destroy', $att),
+                                            'employeeName' => ($att->user?->name ?? '-').' ('.($att->user?->employee_code ?? '-').')',
+                                            'workDateLabel' => $att->work_date->translatedFormat('d M Y'),
+                                            'shiftName' => $att->shift?->name ?? '-',
+                                            'clockInLabel' => $att->clock_in_at?->format('H:i') ?? '-',
+                                            'clockOutLabel' => $rowClockOutAt?->format('H:i') ?? '-',
+                                        ];
+                                        @endphp
                                         <button
                                             type="button"
                                             @click="openEdit(@js($editPayload))"
@@ -425,13 +476,13 @@
                                             class="min-h-[36px] rounded-lg bg-danger-soft hover:bg-danger text-danger hover:text-white px-3 py-1.5 text-[11px] font-bold transition cursor-pointer">
                                             Hapus
                                         </button>
+                                        @endif
                                     </div>
                                 </td>
-                                @endif
                             </tr>
                             @empty
                             <tr>
-                                <td colspan="{{ ($canManageReports ?? false) ? 13 : 12 }}" class="px-4 py-8 text-center text-sm text-ink-muted">
+                                <td colspan="13" class="px-4 py-8 text-center text-sm text-ink-muted">
                                     Belum ada catatan log kehadiran pada rentang tanggal ini.
                                 </td>
                             </tr>

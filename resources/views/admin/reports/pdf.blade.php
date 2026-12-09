@@ -324,7 +324,7 @@
                 <td>{{ $att->clock_in_at?->format('H:i') ?? '-' }}</td>
                 <td>
                     @if ($att->midnight_check_1_at)
-                    {{ $att->midnight_check_1_at->format('H:i') }}@if ($att->midnight_check_1_late_minutes > 0) (+{{ $att->midnight_check_1_late_minutes }}m, Rp 0)@endif
+                    {{ $att->midnight_check_1_at->format('H:i') }} (Rp 0)
                     @elseif ($pdfRequiresMidnight)
                     Belum
                     @else
@@ -333,7 +333,7 @@
                 </td>
                 <td>
                     @if ($att->midnight_check_2_at)
-                    {{ $att->midnight_check_2_at->format('H:i') }}@if ($att->midnight_check_2_late_minutes > 0) (+{{ $att->midnight_check_2_late_minutes }}m, Rp 0)@endif
+                    {{ $att->midnight_check_2_at->format('H:i') }} (Rp 0)
                     @elseif ($pdfRequiresMidnight)
                     Belum
                     @else

@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'absensi-gayuhnet-v4';
+const CACHE_VERSION = 'absensi-gayuhnet-v5';
 const OFFLINE_URL = '/offline.html';
 
 const PRECACHE_ASSETS = [
@@ -11,7 +11,7 @@ const PRECACHE_ASSETS = [
     '/images/logo-gayuh.webp',
 ];
 
-const STATIC_PATH_PREFIXES = ['/build/', '/icons/', '/images/'];
+const STATIC_PATH_PREFIXES = ['/build/', '/icons/', '/images/', '/models/'];
 
 self.addEventListener('install', (event) => {
     event.waitUntil(

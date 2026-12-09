@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Jobs\SendAttendanceTelegramNotificationJob;
 use App\Models\Attendance;
+use App\Models\AttendanceCheckout;
 use App\Models\TelegramGroup;
 use App\Models\User;
 use Illuminate\Support\Facades\Http;
@@ -36,15 +37,25 @@ class TelegramNotificationService
     }
 
     /**
-     * Resolve active Telegram group for a division, falling back cleanly to default .env chat ID.
+     * Resolve active Telegram group for a division (and HRD role fallback), falling back cleanly to default .env chat ID.
      *
      * @return array{chat_id: string, thread_id: ?string, group_name: ?string, source: string}|null
      */
-    public function resolveDestinationForDivision(?string $division): ?array
+    public function resolveDestinationForDivision(?string $division, ?User $user = null): ?array
     {
-        if ($division !== null && trim($division) !== '') {
+        $divisionCandidates = [];
+        $normalizedDivision = trim((string) preg_replace('/\s+/', ' ', (string) $division));
+        if ($normalizedDivision !== '') {
+            $divisionCandidates[] = $normalizedDivision;
+        }
+
+        if ($user !== null && $user->isHrd() && strtolower($normalizedDivision) !== 'hrd') {
+            $divisionCandidates[] = 'HRD';
+        }
+
+        foreach ($divisionCandidates as $candidate) {
             try {
-                $group = TelegramGroup::findActiveForDivision($division);
+                $group = TelegramGroup::findActiveForDivision($candidate);
 
                 if ($group !== null && trim((string) $group->telegram_chat_id) !== '') {
                     $threadId = trim((string) $group->telegram_message_thread_id);
@@ -58,7 +69,7 @@ class TelegramNotificationService
                 }
             } catch (Throwable $exception) {
                 Log::warning('Gagal membaca konfigurasi grup Telegram divisi, menggunakan fallback default.', [
-                    'division' => $division,
+                    'division' => $candidate,
                     'error' => $exception->getMessage(),
                 ]);
             }
@@ -91,9 +102,16 @@ class TelegramNotificationService
             return;
         }
 
-        $attendance->loadMissing('user:id,division');
+        $attendance->loadMissing('user:id,division,role');
 
-        if ($this->resolveDestinationForDivision($attendance->user?->division) === null) {
+        if ($this->resolveDestinationForDivision($attendance->user?->division, $attendance->user) === null) {
+            Log::info('Notifikasi Telegram dilewati karena tujuan chat divisi/default belum dikonfigurasi.', [
+                'attendance_id' => $attendance->id,
+                'user_id' => $attendance->user_id,
+                'division' => $attendance->user?->division,
+                'event_type' => $eventType,
+            ]);
+
             return;
         }
 
@@ -143,13 +161,19 @@ class TelegramNotificationService
             'user:id,employee_code,name,division,role',
             'office:id,name',
             'clockOutOffice:id,name',
-            'checkout.office:id,name',
             'midnightCheck1Office:id,name',
             'midnightCheck2Office:id,name',
             'shift:id,name,start_time,end_time,is_overnight',
         ]);
 
-        $destination = $this->resolveDestinationForDivision($attendance->user?->division);
+        // Always refresh checkout relation on clock-out so a previously cached null relation never hides the saved photo.
+        if ($eventType === 'clock_out') {
+            $attendance->load(['checkout.office:id,name', 'clockOutOffice:id,name']);
+        } else {
+            $attendance->loadMissing('checkout.office:id,name');
+        }
+
+        $destination = $this->resolveDestinationForDivision($attendance->user?->division, $attendance->user);
 
         if ($destination === null) {
             return false;
@@ -158,6 +182,8 @@ class TelegramNotificationService
         $caption = $this->formatMessage($attendance, $eventType, $attemptNumber);
         $logContext = [
             'attendance_id' => $attendance->id,
+            'user_id' => $attendance->user_id,
+            'role' => $attendance->user?->role?->value,
             'event_type' => $eventType,
             'division' => $attendance->user?->division,
             'group_name' => $destination['group_name'],
@@ -165,7 +191,7 @@ class TelegramNotificationService
         ];
 
         $photoPath = match ($eventType) {
-            'clock_out' => $attendance->resolvedPhotoOutPath(),
+            'clock_out' => $this->resolveClockOutPhotoPath($attendance),
             'midnight_check_1' => $attendance->midnight_check_1_photo_path,
             'midnight_check_2' => $attendance->midnight_check_2_photo_path,
             default => $attendance->photo_in_path,
@@ -178,6 +204,7 @@ class TelegramNotificationService
                 caption: $caption,
                 photoBytes: $photoAttachment['bytes'],
                 filename: $photoAttachment['filename'],
+                mimeType: $photoAttachment['mime'],
                 threadId: $destination['thread_id'],
                 logContext: $logContext,
             );
@@ -190,10 +217,10 @@ class TelegramNotificationService
                 ...$logContext,
                 'error' => $photoResult['error'],
             ]);
-        } elseif ($photoPath !== null && trim($photoPath) !== '') {
-            Log::warning('Foto absensi tidak tersedia atau gagal dikonversi untuk sendPhoto, fallback ke sendMessage.', [
+        } else {
+            Log::warning('Foto absensi tidak tersedia atau gagal dibaca untuk sendPhoto, fallback ke sendMessage.', [
                 ...$logContext,
-                'photo_path' => $photoPath,
+                'has_photo_path' => $photoPath !== null && trim($photoPath) !== '',
             ]);
         }
 
@@ -414,6 +441,23 @@ class TelegramNotificationService
         return implode("\n", $lines);
     }
 
+    private function resolveClockOutPhotoPath(Attendance $attendance): ?string
+    {
+        $resolved = $attendance->resolvedPhotoOutPath();
+        if ($resolved !== null && trim($resolved) !== '') {
+            return $resolved;
+        }
+
+        $latestCheckout = AttendanceCheckout::query()
+            ->where('attendance_id', $attendance->id)
+            ->latest('id')
+            ->first(['id', 'photo_out_path']);
+
+        $checkoutPhoto = $latestCheckout?->photo_out_path;
+
+        return is_string($checkoutPhoto) && trim($checkoutPhoto) !== '' ? $checkoutPhoto : null;
+    }
+
     /**
      * @param  array<string, mixed>  $logContext
      * @return array{ok: bool, error: ?string}
@@ -423,11 +467,13 @@ class TelegramNotificationService
         string $caption,
         string $photoBytes,
         string $filename,
+        string $mimeType = 'image/jpeg',
         ?string $threadId = null,
         array $logContext = []
     ): array {
         $botToken = trim((string) config('services.telegram.bot_token'));
-        $timeout = max(2, (int) config('services.telegram.timeout', 5));
+        $baseTimeout = max(2, (int) config('services.telegram.timeout', 5));
+        $timeout = max(12, $baseTimeout);
 
         $payload = [
             'chat_id' => $chatId,
@@ -441,8 +487,8 @@ class TelegramNotificationService
 
         try {
             $response = Http::timeout($timeout)
-                ->connectTimeout(min(3, $timeout))
-                ->attach('photo', $photoBytes, $filename)
+                ->connectTimeout(min(6, $timeout))
+                ->attach('photo', $photoBytes, $filename, ['Content-Type' => $mimeType])
                 ->post("https://api.telegram.org/bot{$botToken}/sendPhoto", $payload);
 
             if (! $response->successful() || $response->json('ok') === false) {
@@ -451,7 +497,7 @@ class TelegramNotificationService
                 Log::warning('API Telegram sendPhoto mengembalikan respons gagal.', [
                     ...$logContext,
                     'status' => $response->status(),
-                    'body' => $response->body(),
+                    'description' => $description,
                 ]);
 
                 return ['ok' => false, 'error' => $description];
@@ -461,7 +507,7 @@ class TelegramNotificationService
         } catch (Throwable $exception) {
             Log::error('Gagal menghubungi API Telegram sendPhoto.', [
                 ...$logContext,
-                'error' => $exception->getMessage(),
+                'error' => Str::replace($botToken, '[REDACTED]', $exception->getMessage()),
             ]);
 
             return ['ok' => false, 'error' => 'Koneksi ke API Telegram sendPhoto gagal atau timeout.'];
@@ -513,7 +559,7 @@ class TelegramNotificationService
         } catch (Throwable $exception) {
             Log::error('Gagal menghubungi API Telegram.', [
                 ...$logContext,
-                'error' => $exception->getMessage(),
+                'error' => Str::replace($botToken, '[REDACTED]', $exception->getMessage()),
             ]);
 
             return ['ok' => false, 'error' => 'Koneksi ke API Telegram gagal atau timeout.'];

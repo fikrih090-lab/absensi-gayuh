@@ -5,49 +5,51 @@
 
     @php
     $allowedOfficesPayload = collect($allowedOffices ?? ($office ? [$office] : []))
-        ->values()
-        ->map(fn ($loc, int $idx): array => [
-            'id' => (int) $loc->id,
-            'name' => $loc->name,
-            'address' => $loc->address,
-            'latitude' => (float) $loc->latitude,
-            'longitude' => (float) $loc->longitude,
-            'radiusMeters' => (int) $loc->radius_meters,
-            'slotLabel' => $idx === 0 ? 'Lokasi 1 (Utama)' : 'Lokasi 2',
-        ])
-        ->all();
+    ->values()
+    ->map(fn ($loc, int $idx): array => [
+    'id' => (int) $loc->id,
+    'name' => $loc->name,
+    'address' => $loc->address,
+    'latitude' => (float) $loc->latitude,
+    'longitude' => (float) $loc->longitude,
+    'radiusMeters' => (int) $loc->radius_meters,
+    'slotLabel' => $idx === 0 ? 'Lokasi 1 (Utama)' : 'Lokasi 2',
+    ])
+    ->all();
 
     $captureConfig = [
-        'mode' => $mode,
-        'hasOpenSession' => (bool) ($hasOpenSession ?? false),
-        'clockInCount' => (int) ($clockInCount ?? 0),
-        'employeeName' => $user->name,
-        'employeeCode' => $user->employee_code,
-        'employeeDivision' => $user->division,
-        'isFlexibleLocation' => (bool) $user->is_flexible_location,
-        'isDynamicShift' => (bool) ($isDynamicShift ?? false),
-        'shiftOptions' => $shiftOptions ?? [],
-        'selectedShiftId' => $shift?->id,
-        'activeShiftName' => $shift?->name,
-        'activeShiftRange' => $shift?->formattedTimeRange(),
-        'activeShiftIsNight' => (bool) ($shift?->isNightShift() ?? false),
-        'activeClockInAt' => $activeAttendance?->clock_in_at?->format('H:i:s'),
-        'activeClockOutAt' => $activeAttendance?->resolvedClockOutAt()?->format('H:i:s'),
-        'activeClockOutOfficeName' => ($activeAttendance?->resolvedClockOutOffice() ?? $activeAttendance?->office)?->name,
-        'minClockOutTimestampMs' => $minClockOutTimestampMs ?? null,
-        'minClockOutLabel' => $minClockOutLabel ?? null,
-        'hasMidnightDivision' => $user->hasMidnightCheckpoints(),
-        'midnightTargets' => $user->midnightCheckpointTargets(),
-        'midnightCheckpoints' => $midnightCheckpoints ?? null,
-        'serverTimestampMs' => $now->timestamp * 1000,
-        'clockInUrl' => $clockInRoute,
-        'clockOutUrl' => $clockOutRoute,
-        'midnightCheckUrl' => $midnightCheckRoute ?? null,
-        'csrfToken' => csrf_token(),
-        'brandLogoUrl' => $brandLogoUrl ?? asset('images/logo-gayuh.png'),
-        'brandLogoFallbackUrl' => $brandLogoFallbackUrl ?? asset('images/logo-gayuh.webp'),
-        'offices' => $allowedOfficesPayload,
-        'office' => $allowedOfficesPayload[0] ?? null,
+    'mode' => $mode,
+    'hasOpenSession' => (bool) ($hasOpenSession ?? false),
+    'clockInCount' => (int) ($clockInCount ?? 0),
+    'employeeName' => $user->name,
+    'employeeCode' => $user->employee_code,
+    'employeeDivision' => $user->division,
+    'isFlexibleLocation' => (bool) $user->is_flexible_location,
+    'isDynamicShift' => (bool) ($isDynamicShift ?? false),
+    'shiftOptions' => $shiftOptions ?? [],
+    'selectedShiftId' => $shift?->id,
+    'activeShiftName' => $shift?->name,
+    'activeShiftRange' => $shift?->formattedTimeRange(),
+    'activeShiftIsNight' => (bool) ($shift?->isNightShift() ?? false),
+    'activeWorkDateLabel' => $workDate->translatedFormat('d M Y'),
+    'activeClockInAt' => $activeAttendance?->clock_in_at?->format('H:i:s'),
+    'activeClockOutAt' => $activeAttendance?->resolvedClockOutAt()?->format('H:i:s'),
+    'activeClockOutOfficeName' => ($activeAttendance?->resolvedClockOutOffice() ?? $activeAttendance?->office)?->name,
+    'minClockOutTimestampMs' => $minClockOutTimestampMs ?? null,
+    'minClockOutLabel' => $minClockOutLabel ?? null,
+    'hasMidnightDivision' => $user->hasMidnightCheckpoints(),
+    'midnightTargets' => $user->midnightCheckpointTargets(),
+    'midnightCheckpoints' => $midnightCheckpoints ?? null,
+    'serverTimestampMs' => $now->timestamp * 1000,
+    'clockInUrl' => $clockInRoute,
+    'clockOutUrl' => $clockOutRoute,
+    'midnightCheckUrl' => $midnightCheckRoute ?? null,
+    'csrfToken' => csrf_token(),
+    'brandLogoUrl' => $brandLogoUrl ?? asset('images/logo-gayuh.png'),
+    'brandLogoFallbackUrl' => $brandLogoFallbackUrl ?? asset('images/logo-gayuh.webp'),
+    'faceModelUrl' => asset('models/face-api'),
+    'offices' => $allowedOfficesPayload,
+    'office' => $allowedOfficesPayload[0] ?? null,
     ];
     @endphp
 
@@ -59,7 +61,7 @@
             <div class="rounded-2xl bg-primary p-5 text-white border border-primary-dark/20 flex flex-wrap items-center justify-between gap-4">
                 <div>
                     <div class="flex flex-wrap items-center gap-2">
-                        <span class="rounded-lg bg-white/15 px-3 py-1 text-xs font-semibold">
+                        <span class="rounded-lg bg-white/15 px-3 py-1 text-xs font-semibold" x-text="'Tanggal Kerja: ' + activeWorkDateLabel">
                             Tanggal Kerja: {{ $workDate->translatedFormat('d M Y') }}
                         </span>
                         @if ($isDynamicShift ?? false)
@@ -155,13 +157,13 @@
                 </div>
 
                 <div
-                    x-show="hasMidnightDivision && !showMidnightSlots && !hasOpenSession && nightShiftOption"
+                    x-show="hasMidnightDivision && !midnightCheckpoints?.eligible && nightShiftOption && (!hasOpenSession || selectedAction === 'clock_in') && !isSelectedShiftNight"
                     x-cloak
                     class="rounded-xl bg-primary-soft/70 border border-primary/25 px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2.5">
                     <div class="min-w-0">
                         <p class="font-bold text-primary-dark">Mode Absen Tengah Malam (Shift Malam)</p>
                         <p class="text-ink-muted mt-0.5">
-                            Target <strong class="text-primary-dark tabular-nums" x-text="midnightTargetTime(1) + ' & ' + midnightTargetTime(2) + ' WIB'"></strong> (bebas denda). Pilih Shift Malam jika Anda bertugas malam ini.
+                            Target <strong class="text-primary-dark tabular-nums" x-text="midnightTargetTime(1) + ' & ' + midnightTargetTime(2) + ' WIB'"></strong> (bebas denda). Pilih Shift Malam jika Anda bertugas malam ini atau ingin mengoreksi shift saat Absen Masuk Ulang.
                         </p>
                     </div>
                     <button
@@ -614,6 +616,11 @@
                 :class="facingMode === 'user' ? '-scale-x-100' : ''"
                 class="absolute inset-0 h-full w-full object-contain bg-slate-950"
                 x-show="cameraStatus === 'ready'"></video>
+            <canvas
+                x-ref="faceOverlayEl"
+                class="absolute inset-0 h-full w-full pointer-events-none"
+                x-show="cameraStatus === 'ready' && facingMode === 'user'"
+                aria-hidden="true"></canvas>
 
             <div class="relative z-10 flex items-center justify-between gap-3 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 bg-gradient-to-b from-slate-950/90 via-slate-950/55 to-transparent">
                 <div class="flex items-center gap-2.5 min-w-0">
@@ -647,10 +654,38 @@
                 </button>
             </div>
 
-            <div class="relative z-10 flex-1 flex items-center justify-center p-6 pointer-events-none">
+            <div class="relative z-10 flex-1 flex flex-col items-center justify-center p-6 pointer-events-none gap-4">
                 <div
                     x-show="cameraStatus === 'ready' && facingMode === 'user'"
-                    class="h-56 w-44 sm:h-64 sm:w-52 rounded-full border-2 border-dashed border-white/65"
+                    x-cloak
+                    role="status"
+                    aria-live="polite"
+                    :class="faceDetectorStatus === 'ready' && faceDetected
+                        ? 'bg-emerald-500/90 border-emerald-300/60 text-slate-950'
+                        : (faceDetectorStatus === 'fallback'
+                            ? 'bg-slate-900/85 border-amber-300/50 text-amber-200'
+                            : 'bg-slate-900/85 border-white/25 text-white')"
+                    class="inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-bold shadow-float">
+                    <span
+                        x-show="faceDetectorStatus === 'loading'"
+                        class="h-3 w-3 rounded-full border-2 border-accent border-t-transparent animate-spin"
+                        aria-hidden="true"></span>
+                    <span
+                        x-show="faceDetectorStatus === 'ready'"
+                        :class="faceDetected ? 'bg-slate-950' : 'bg-amber-400'"
+                        class="h-2.5 w-2.5 rounded-full"
+                        aria-hidden="true"></span>
+                    <span
+                        x-show="faceDetectorStatus === 'fallback'"
+                        class="h-2.5 w-2.5 rounded-full bg-amber-300"
+                        aria-hidden="true"></span>
+                    <span x-text="faceStatusLabel">Arahkan wajah ke kamera</span>
+                </div>
+
+                <div
+                    x-show="cameraStatus === 'ready' && facingMode === 'user'"
+                    :class="faceDetectorStatus === 'ready' && faceDetected ? 'border-emerald-400' : 'border-white/65'"
+                    class="h-56 w-44 sm:h-64 sm:w-52 rounded-full border-2 border-dashed transition-colors duration-200"
                     aria-hidden="true"></div>
                 <div
                     x-show="cameraStatus === 'ready' && facingMode === 'environment'"
