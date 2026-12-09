@@ -282,4 +282,157 @@ class NightShiftMidnightStartAndReclockInCorrectionTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_production_scenario_noc_005_at_23_55_and_hd_001_at_23_53_never_get_1436_late_or_premature_lupa_pulang(): void
+    {
+        Storage::fake('local');
+
+        PenaltyRule::factory()->lateTiered(1, 2000, 50000)->create(['is_active' => true]);
+        PenaltyRule::factory()->create([
+            'code' => PenaltyRule::CODE_NO_CLOCK_OUT,
+            'name' => 'Tidak Absen Pulang',
+            'amount' => 50000.00,
+            'is_active' => true,
+        ]);
+
+        $office = OfficeLocation::factory()->create([
+            'latitude' => -6.18648600,
+            'longitude' => 106.82299500,
+            'radius_meters' => 150,
+        ]);
+
+        $siangShift = Shift::factory()->create([
+            'name' => 'Siang',
+            'start_time' => '14:00:00',
+            'end_time' => '22:00:00',
+            'is_overnight' => false,
+        ]);
+
+        // Even when is_overnight=true is ticked on 00:00-08:00, it must still treat 23:53/23:55 as early for next-day 00:00-08:00.
+        $malamShift = Shift::factory()->create([
+            'name' => 'Malam',
+            'start_time' => '00:00:00',
+            'end_time' => '08:00:00',
+            'late_tolerance_minutes' => 15,
+            'is_overnight' => true,
+        ]);
+
+        $hrd = User::factory()->hrd()->create(['default_office_id' => $office->id]);
+        $noc005 = User::factory()->create([
+            'employee_code' => 'NOC-005',
+            'name' => 'NOC Lima',
+            'division' => 'NOC',
+            'default_office_id' => $office->id,
+        ]);
+        $hd001 = User::factory()->create([
+            'employee_code' => 'HD-001',
+            'name' => 'Helpdesk Satu',
+            'division' => 'Helpdesk',
+            'default_office_id' => $office->id,
+        ]);
+
+        // 1. HD-001 clocks in at 2026-12-09 23:53 for Shift Malam 00:00 - 08:00 -> Present, 0 late, Rp 0 penalty.
+        Carbon::setTestNow(Carbon::create(2026, 12, 9, 23, 53, 0, 'Asia/Jakarta'));
+
+        $this->actingAs($hd001)
+            ->postJson(route('employee.attendance.clock-in'), [
+                'latitude' => -6.18649000,
+                'longitude' => 106.82299800,
+                'accuracy' => 10.0,
+                'shift_id' => $malamShift->id,
+                'photo' => $this->createRealWebpUpload('hd001-2353.webp'),
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.work_date', '2026-12-10')
+            ->assertJsonPath('data.status', AttendanceStatus::Present->value)
+            ->assertJsonPath('data.late_minutes', 0)
+            ->assertJsonPath('data.midnight_checkpoints.slots.1.target_time', '04:00')
+            ->assertJsonPath('data.midnight_checkpoints.slots.2.target_time', '07:00');
+
+        // 2. NOC-005 accidentally clocks in Shift Siang at 23:53, then corrects to Shift Malam 00:00 - 08:00 at 23:55 (same night!).
+        $this->actingAs($noc005)
+            ->postJson(route('employee.attendance.clock-in'), [
+                'latitude' => -6.18649000,
+                'longitude' => 106.82299800,
+                'accuracy' => 10.0,
+                'shift_id' => $siangShift->id,
+                'photo' => $this->createRealWebpUpload('noc005-wrong-siang.webp'),
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.status', AttendanceStatus::Late->value);
+
+        $this->assertSame(1, AttendancePenalty::query()->where('user_id', $noc005->id)->count());
+
+        Carbon::setTestNow(Carbon::create(2026, 12, 9, 23, 55, 0, 'Asia/Jakarta'));
+
+        $this->actingAs($noc005)
+            ->postJson(route('employee.attendance.clock-in'), [
+                'latitude' => -6.18649000,
+                'longitude' => 106.82299800,
+                'accuracy' => 10.0,
+                'shift_id' => $malamShift->id,
+                'photo' => $this->createRealWebpUpload('noc005-correct-2355.webp'),
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.work_date', '2026-12-10')
+            ->assertJsonPath('data.shift_id', $malamShift->id)
+            ->assertJsonPath('data.status', AttendanceStatus::Present->value)
+            ->assertJsonPath('data.late_minutes', 0)
+            ->assertJsonPath('data.midnight_checkpoints.slots.1.target_time', '03:00')
+            ->assertJsonPath('data.midnight_checkpoints.slots.2.target_time', '06:00');
+
+        $this->assertSame(0, AttendancePenalty::query()->count());
+
+        // 3. Also seed a legacy pre-fix row (work_date=2026-12-09, clock_in_at=2026-12-09 23:55, shift=00:00-08:00)
+        //    to prove MissingClockOutService AND real-time UI never show "Lupa Pulang" at 00:05 or 02:30 while shift is active!
+        $legacyNoc = User::factory()->create([
+            'employee_code' => 'NOC-006',
+            'name' => 'NOC Legacy Row',
+            'division' => 'NOC',
+            'default_office_id' => $office->id,
+        ]);
+        $legacyAtt = Attendance::factory()->openSession()->create([
+            'user_id' => $legacyNoc->id,
+            'office_id' => $office->id,
+            'shift_id' => $malamShift->id,
+            'work_date' => '2026-12-09',
+            'clock_in_at' => Carbon::create(2026, 12, 9, 23, 55, 0, 'Asia/Jakarta'),
+            'status' => AttendanceStatus::Present,
+            'late_minutes' => 0,
+        ]);
+
+        // At 00:05 WIB on Dec 10, scheduler must NOT mark NOC-005, HD-001, OR legacy NOC-006 as missing clock-out!
+        Carbon::setTestNow(Carbon::create(2026, 12, 10, 0, 5, 0, 'Asia/Jakarta'));
+        $this->artisan('attendance:check-missing-clockout')->assertSuccessful();
+
+        $this->assertFalse($legacyAtt->fresh()->is_missing_clock_out);
+        $this->assertSame(0, AttendancePenalty::query()->count());
+
+        // Even if legacyAtt had is_missing_clock_out=true from an old cron, real-time Dashboard & Rekap show Aktif/Sedang Berlangsung at 02:30!
+        $legacyAtt->update(['is_missing_clock_out' => true]);
+        Carbon::setTestNow(Carbon::create(2026, 12, 10, 2, 30, 0, 'Asia/Jakarta'));
+
+        $this->assertFalse($legacyAtt->fresh(['shift', 'checkout'])->isEffectivelyMissingClockOut());
+
+        $this->actingAs($hrd)
+            ->get(route('admin.dashboard', ['date' => '2026-12-09']))
+            ->assertOk()
+            ->assertSee('NOC Legacy Row')
+            ->assertSee('Aktif')
+            ->assertDontSee('Lupa Pulang');
+
+        $this->actingAs($hrd)
+            ->get(route('admin.reports.index', ['start_date' => '2026-12-09', 'end_date' => '2026-12-10', 'tab' => 'detail']))
+            ->assertOk()
+            ->assertSee('NOC Lima')
+            ->assertSee('Helpdesk Satu')
+            ->assertSee('Sedang Berlangsung')
+            ->assertViewHas('report', fn (array $r): bool => $r['totals']['missing_clock_out'] === 0);
+
+        // After shift end (08:00) + 4h tolerance = 12:00 -> at 12:05 it IS effectively missing clock-out.
+        Carbon::setTestNow(Carbon::create(2026, 12, 10, 12, 5, 0, 'Asia/Jakarta'));
+        $this->assertTrue($legacyAtt->fresh(['shift', 'checkout'])->isEffectivelyMissingClockOut());
+
+        Carbon::setTestNow();
+    }
 }

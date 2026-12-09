@@ -83,14 +83,15 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
     {
         $clockOutAt = $row->resolvedClockOutAt();
         $clockOutOffice = $row->resolvedClockOutOffice() ?? $row->office;
+        $isMissingClockOut = $row->isEffectivelyMissingClockOut();
 
         $clockOutLabel = $clockOutAt?->format('Y-m-d H:i:s')
-            ?? ($row->is_missing_clock_out ? 'Tidak Absen Pulang' : '-');
+            ?? ($isMissingClockOut ? 'Tidak Absen Pulang' : ($row->clock_in_at !== null ? 'Sedang Berlangsung' : '-'));
 
         $clockOutStatus = match (true) {
             $clockOutAt !== null => 'Sudah Pulang',
-            $row->is_missing_clock_out => 'Tidak Absen Pulang',
-            $row->clock_in_at !== null => 'Belum Pulang',
+            $isMissingClockOut => 'Tidak Absen Pulang',
+            $row->clock_in_at !== null => 'Sedang Berlangsung',
             default => '-',
         };
 
@@ -125,7 +126,7 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
             $row->midnightCompletionLabel() ?? '-',
             $clockOutLabel,
             $clockOutAt !== null ? ($clockOutOffice?->name ?? '-') : '-',
-            $row->formattedWorkDuration() ?? ($row->is_missing_clock_out ? 'Tidak Absen Pulang' : '-'),
+            $row->formattedWorkDuration() ?? ($isMissingClockOut ? 'Tidak Absen Pulang' : ($row->clock_in_at !== null ? 'Sedang Berlangsung' : '-')),
             $row->late_minutes,
             $row->distance_in_meters ?? '-',
             $row->status->label(),

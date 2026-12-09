@@ -295,7 +295,7 @@
             $pdfRequiresMidnight = $att->requiresMidnightCheckpoints();
             $pdfClockOutAt = $att->resolvedClockOutAt();
             $pdfClockOutOffice = $att->resolvedClockOutOffice();
-            $pdfIsMissingClockOut = $att->is_missing_clock_out && $pdfClockOutAt === null;
+            $pdfIsMissingClockOut = $att->isEffectivelyMissingClockOut();
             $pdfIsCrossDayCheckout = $pdfClockOutAt !== null && $pdfClockOutAt->toDateString() !== $att->work_date->toDateString();
             if ($pdfRequiresMidnight) {
             $pdfNotes[] = $att->midnightCompletionLabel();
@@ -345,6 +345,8 @@
                     {{ $pdfClockOutAt->format('H:i') }}@if ($pdfIsCrossDayCheckout) (+1h)@endif
                     @elseif ($pdfIsMissingClockOut)
                     Tidak Absen Pulang
+                    @elseif ($att->clock_in_at)
+                    Aktif
                     @else
                     -
                     @endif

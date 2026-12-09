@@ -85,7 +85,7 @@
                         $midnightTargets = $att->midnightCheckpointTargets();
                         $resolvedClockOutAt = $att->resolvedClockOutAt();
                         $resolvedClockOutOffice = $att->resolvedClockOutOffice();
-                        $isMissingClockOut = $att->is_missing_clock_out && $resolvedClockOutAt === null;
+                        $isMissingClockOut = $att->isEffectivelyMissingClockOut();
                         $isCrossDayCheckout = $resolvedClockOutAt !== null && $resolvedClockOutAt->toDateString() !== $att->work_date->toDateString();
                         $previewPayload = [
                         'date' => $att->work_date->translatedFormat('l, d F Y'),
@@ -135,6 +135,8 @@
                                 {{ $resolvedClockOutAt->format('H:i') }}@if ($isCrossDayCheckout) <span class="text-[11px] font-semibold text-ink-muted">(+1h)</span>@endif
                                 @elseif ($isMissingClockOut)
                                 Tidak Absen Pulang
+                                @elseif ($att->clock_in_at)
+                                <span class="text-xs font-semibold text-primary">Sedang Berlangsung</span>
                                 @else
                                 --:--
                                 @endif

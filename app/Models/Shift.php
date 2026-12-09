@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Database\Factories\ShiftFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -93,6 +94,31 @@ class Shift extends Model
             'start' => $start,
             'end' => $end,
         ];
+    }
+
+    /**
+     * Resolve effective shift [start, end] bounds for an attendance record.
+     * When a 00:00 - 08:00 Night Shift was clocked in early the previous evening (>= 18:00)
+     * with work_date matching that evening, shift start & end target 00:00 - 08:00 the next day.
+     *
+     * @return array{start: CarbonImmutable, end: CarbonImmutable}
+     */
+    public function windowBoundsForAttendance(
+        string $workDate,
+        ?CarbonInterface $clockInAt = null,
+        ?string $timezone = null
+    ): array {
+        $tz = $timezone ?? config('app.timezone', 'Asia/Jakarta');
+        $effectiveDate = $workDate;
+
+        if ($this->startsAtOrAfterMidnight() && $clockInAt !== null) {
+            $clockIn = CarbonImmutable::instance($clockInAt)->setTimezone($tz);
+            if ($clockIn->hour >= 18 && $clockIn->toDateString() === $workDate) {
+                $effectiveDate = $clockIn->addDay()->toDateString();
+            }
+        }
+
+        return $this->windowBoundsForWorkDate($effectiveDate, $tz);
     }
 
     public function formattedTimeRange(): string

@@ -95,6 +95,7 @@ class LeaveRequestService
             ]);
 
             Cache::forget('admin.nav.badges');
+            NotificationBellService::flushCache();
 
             return $leaveRequest;
         } catch (Throwable $exception) {
@@ -202,6 +203,7 @@ class LeaveRequestService
         });
 
         Cache::forget('admin.nav.badges');
+        NotificationBellService::flushCache();
 
         return $result;
     }
@@ -230,6 +232,7 @@ class LeaveRequestService
         });
 
         Cache::forget('admin.nav.badges');
+        NotificationBellService::flushCache();
 
         return $result;
     }

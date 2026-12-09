@@ -252,8 +252,10 @@ class AttendanceReportManagementService
         ]));
     }
 
+    private const int CLEAR_CHUNK_SIZE = 500;
+
     /**
-     * Permanently clear attendance report records (either matching active filters or all trial/report records).
+     * Permanently clear attendance report records in memory-safe batches.
      *
      * @param  array{
      *     start_date?: ?string,
@@ -266,62 +268,100 @@ class AttendanceReportManagementService
      */
     public function clearRecords(User $actor, string $scope, array $filters = []): array
     {
-        $photoPaths = [];
+        $photoPathSet = [];
 
-        $counts = DB::transaction(function () use ($scope, $filters, &$photoPaths): array {
-            $query = Attendance::query()->with(['checkout', 'penalties', 'clockInLogs']);
+        $counts = DB::transaction(function () use ($scope, $filters, &$photoPathSet): array {
+            $deletedAttendances = 0;
+            $deletedCheckouts = 0;
+            $deletedPenalties = 0;
+            $deletedLogs = 0;
+            $lastId = 0;
 
-            if ($scope === 'filtered') {
-                if (! empty($filters['start_date']) && ! empty($filters['end_date'])) {
-                    $query->betweenDates((string) $filters['start_date'], (string) $filters['end_date']);
+            while (true) {
+                $batchQuery = Attendance::query()
+                    ->with(['checkout', 'penalties', 'clockInLogs'])
+                    ->where('id', '>', $lastId)
+                    ->orderBy('id')
+                    ->limit(self::CLEAR_CHUNK_SIZE);
+
+                if ($scope === 'filtered') {
+                    if (! empty($filters['start_date']) && ! empty($filters['end_date'])) {
+                        $batchQuery->betweenDates((string) $filters['start_date'], (string) $filters['end_date']);
+                    }
+
+                    if (! empty($filters['user_id'])) {
+                        $batchQuery->where('user_id', (int) $filters['user_id']);
+                    } elseif (! empty($filters['division'])) {
+                        $division = (string) $filters['division'];
+                        $batchQuery->whereHas('user', fn (Builder $q): Builder => $q->where('division', $division));
+                    }
+
+                    if (! empty($filters['only_missing_clock_out'])) {
+                        $batchQuery->missingClockOut();
+                    }
                 }
 
-                if (! empty($filters['user_id'])) {
-                    $query->where('user_id', (int) $filters['user_id']);
-                } elseif (! empty($filters['division'])) {
-                    $division = (string) $filters['division'];
-                    $query->whereHas('user', fn (Builder $q): Builder => $q->where('division', $division));
+                $batch = $batchQuery->lockForUpdate()->get();
+
+                if ($batch->isEmpty()) {
+                    break;
                 }
 
-                if (! empty($filters['only_missing_clock_out'])) {
-                    $query->missingClockOut();
+                $lastId = (int) $batch->last()->id;
+                $batchIds = $batch->pluck('id')->all();
+
+                foreach ($this->collectPhotoPaths($batch) as $path) {
+                    $photoPathSet[$path] = true;
                 }
+
+                $batchPenalties = AttendancePenalty::query()
+                    ->whereIn('attendance_id', $batchIds)
+                    ->lockForUpdate()
+                    ->get();
+
+                $this->restoreLeaveBalancesForPenalties($batchPenalties);
+
+                $deletedPenalties += (int) AttendancePenalty::query()->whereIn('attendance_id', $batchIds)->delete();
+                $deletedLogs += (int) AttendanceClockInLog::query()->whereIn('attendance_id', $batchIds)->delete();
+                $deletedCheckouts += (int) AttendanceCheckout::query()->whereIn('attendance_id', $batchIds)->delete();
+                $deletedAttendances += (int) Attendance::query()->whereIn('id', $batchIds)->delete();
             }
 
-            $targets = $query->lockForUpdate()->get();
-            $targetIds = $targets->pluck('id')->all();
-
-            $photoPaths = $this->collectPhotoPaths($targets);
-
-            $penaltiesToDelete = $scope === 'all'
-                ? AttendancePenalty::query()->lockForUpdate()->get()
-                : ($targetIds !== []
-                    ? AttendancePenalty::query()->whereIn('attendance_id', $targetIds)->lockForUpdate()->get()
-                    : collect());
-
-            $this->restoreLeaveBalancesForPenalties($penaltiesToDelete);
-
+            // Wipe any standalone/orphan records remaining when clearing all report data.
             if ($scope === 'all') {
-                $deletedPenalties = AttendancePenalty::query()->delete();
-                $deletedLogs = AttendanceClockInLog::query()->delete();
-                $deletedCheckouts = AttendanceCheckout::query()->delete();
-                $deletedAttendances = Attendance::query()->delete();
-            } else {
-                $deletedPenalties = $targetIds !== [] ? AttendancePenalty::query()->whereIn('attendance_id', $targetIds)->delete() : 0;
-                $deletedLogs = $targetIds !== [] ? AttendanceClockInLog::query()->whereIn('attendance_id', $targetIds)->delete() : 0;
-                $deletedCheckouts = $targetIds !== [] ? AttendanceCheckout::query()->whereIn('attendance_id', $targetIds)->delete() : 0;
-                $deletedAttendances = $targetIds !== [] ? Attendance::query()->whereIn('id', $targetIds)->delete() : 0;
+                $lastPenaltyId = 0;
+                while (true) {
+                    $orphanPenalties = AttendancePenalty::query()
+                        ->where('id', '>', $lastPenaltyId)
+                        ->orderBy('id')
+                        ->limit(self::CLEAR_CHUNK_SIZE)
+                        ->lockForUpdate()
+                        ->get();
+
+                    if ($orphanPenalties->isEmpty()) {
+                        break;
+                    }
+
+                    $lastPenaltyId = (int) $orphanPenalties->last()->id;
+                    $this->restoreLeaveBalancesForPenalties($orphanPenalties);
+                    $deletedPenalties += (int) AttendancePenalty::query()
+                        ->whereIn('id', $orphanPenalties->pluck('id')->all())
+                        ->delete();
+                }
+
+                $deletedLogs += (int) AttendanceClockInLog::query()->delete();
+                $deletedCheckouts += (int) AttendanceCheckout::query()->delete();
             }
 
             return [
-                'attendances' => (int) $deletedAttendances,
-                'checkouts' => (int) $deletedCheckouts,
-                'penalties' => (int) $deletedPenalties,
-                'clock_in_logs' => (int) $deletedLogs,
+                'attendances' => $deletedAttendances,
+                'checkouts' => $deletedCheckouts,
+                'penalties' => $deletedPenalties,
+                'clock_in_logs' => $deletedLogs,
             ];
         });
 
-        foreach ($photoPaths as $path) {
+        foreach (array_keys($photoPathSet) as $path) {
             $this->photoService->deleteQuietly($path);
         }
 

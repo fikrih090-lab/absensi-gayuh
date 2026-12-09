@@ -39,8 +39,17 @@ class ShiftScheduleController extends Controller
             ->orderBy('user_id');
 
         if ($divisionFilter !== '') {
+            $driver = DB::connection()->getDriverName();
             $normalizedFilter = strtolower($divisionFilter);
-            $query->whereHas('user', function (Builder $userQuery) use ($normalizedFilter): void {
+
+            $query->whereHas('user', function (Builder $userQuery) use ($driver, $divisionFilter, $normalizedFilter): void {
+                // MariaDB/MySQL utf8mb4_unicode_ci is case-insensitive and uses users_active_role_division_idx.
+                if (in_array($driver, ['mysql', 'mariadb'], true)) {
+                    $userQuery->where('division', $divisionFilter);
+
+                    return;
+                }
+
                 $userQuery->whereRaw('LOWER(TRIM(division)) = ?', [$normalizedFilter]);
             });
         }

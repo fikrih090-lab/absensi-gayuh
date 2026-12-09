@@ -82,10 +82,13 @@ class AttendanceReportService
         $userIds = $users->pluck('id');
 
         $attendancesByUser = Attendance::query()
-            ->with('checkout:id,attendance_id,checked_out_at,office_id,distance_out_meters,is_late,late_minutes')
+            ->with([
+                'checkout:id,attendance_id,checked_out_at,office_id,distance_out_meters,is_late,late_minutes',
+                'shift:id,name,start_time,end_time,is_overnight',
+            ])
             ->whereIn('user_id', $userIds)
             ->betweenDates($startStr, $endStr)
-            ->get(['id', 'user_id', 'status', 'clock_in_at', 'clock_out_at', 'is_missing_clock_out', 'late_minutes', 'is_flagged'])
+            ->get(['id', 'user_id', 'shift_id', 'work_date', 'status', 'clock_in_at', 'clock_out_at', 'is_missing_clock_out', 'late_minutes', 'is_flagged'])
             ->groupBy('user_id');
 
         $approvedLeaves = LeaveRequest::query()
@@ -200,7 +203,7 @@ class AttendanceReportService
             'total_work_minutes' => $totalWorkMinutes,
             'formatted_work_hours' => sprintf('%dj %dm', intdiv($totalWorkMinutes, 60), $totalWorkMinutes % 60),
             'missing_clock_out' => $userAttendances
-                ->filter(fn (Attendance $att): bool => $att->is_missing_clock_out && ! $att->hasCheckedOut())
+                ->filter(fn (Attendance $att): bool => $att->isEffectivelyMissingClockOut())
                 ->count(),
             'total_penalty_amount' => $totalPenaltyAmount,
             'formatted_penalty' => 'Rp '.number_format($totalPenaltyAmount, 0, ',', '.'),

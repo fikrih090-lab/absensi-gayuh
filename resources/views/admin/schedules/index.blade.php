@@ -185,7 +185,21 @@
             </div>
         </div>
 
-        <div class="lg:col-span-8 space-y-4">
+        <div
+            class="lg:col-span-8 space-y-4"
+            x-data="{
+                deleteModalOpen: false,
+                deleteTarget: null,
+                openDeleteModal(target) {
+                    this.deleteTarget = target;
+                    this.deleteModalOpen = true;
+                },
+                closeDeleteModal() {
+                    this.deleteModalOpen = false;
+                    this.deleteTarget = null;
+                },
+            }"
+            @keydown.escape.window="if (deleteModalOpen) closeDeleteModal()">
             <form method="GET" action="{{ route('admin.schedules.index') }}" class="rounded-2xl bg-surface p-4 border border-border grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <div class="sm:col-span-3">
                     <label for="filter-start" class="block text-xs font-bold text-ink-muted mb-1">Mulai Minggu</label>
@@ -270,16 +284,21 @@
                                         </span>
                                     </td>
                                     <td class="px-5 py-3.5 text-right whitespace-nowrap">
-                                        <form method="POST" action="{{ route('admin.schedules.destroy', $schedule) }}">
-                                            @csrf
-                                            @method('DELETE')
-                                            <input type="hidden" name="filter_start_date" value="{{ $weekStart->toDateString() }}">
-                                            <input type="hidden" name="filter_division" value="{{ $divisionFilter }}">
-                                            <input type="hidden" name="filter_user_id" value="{{ $userIdFilter ?? '' }}">
-                                            <button type="submit" class="min-h-[44px] rounded-xl bg-danger-soft hover:bg-danger hover:text-white px-3 py-1.5 text-xs font-bold text-danger transition cursor-pointer">
-                                                Hapus
-                                            </button>
-                                        </form>
+                                        @php
+                                            $deletePayload = [
+                                                'action' => route('admin.schedules.destroy', $schedule),
+                                                'employee' => $schedule->user?->name ?? 'Karyawan',
+                                                'division' => $schedule->user?->division ?? '-',
+                                                'date' => $schedule->work_date->translatedFormat('D, d M Y'),
+                                                'shift' => trim(($schedule->shift?->name ?? 'Shift').' ('.($schedule->shift?->formattedTimeRange() ?? '-').')'),
+                                            ];
+                                        @endphp
+                                        <button
+                                            type="button"
+                                            @click="openDeleteModal(@js($deletePayload))"
+                                            class="min-h-[44px] rounded-xl bg-danger-soft hover:bg-danger hover:text-white px-3 py-1.5 text-xs font-bold text-danger transition cursor-pointer">
+                                            Hapus
+                                        </button>
                                     </td>
                                 </tr>
                             @empty
@@ -298,6 +317,63 @@
                         {{ $schedules->links() }}
                     </div>
                 @endif
+            </div>
+
+            <div
+                x-show="deleteModalOpen"
+                x-cloak
+                x-transition.opacity
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="schedule-delete-modal-title"
+                class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-primary-dark/60"
+                @click.self="closeDeleteModal()">
+                <div class="w-full max-w-md rounded-2xl bg-surface border border-border p-5 shadow-float space-y-4">
+                    <div class="flex items-start justify-between gap-3">
+                        <div>
+                            <h3 id="schedule-delete-modal-title" class="text-base font-bold text-primary-dark">Hapus Jadwal Shift?</h3>
+                            <p class="text-xs text-ink-muted mt-1">Slot jadwal ini akan dihapus dari daftar kerja periode berjalan.</p>
+                        </div>
+                        <button
+                            type="button"
+                            @click="closeDeleteModal()"
+                            aria-label="Tutup dialog"
+                            class="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl bg-surface-muted hover:bg-border text-ink-muted hover:text-primary-dark transition cursor-pointer">
+                            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <line x1="18" y1="6" x2="6" y2="18" />
+                                <line x1="6" y1="6" x2="18" y2="18" />
+                            </svg>
+                        </button>
+                    </div>
+
+                    <div class="rounded-xl bg-surface-muted border border-border p-3.5 space-y-1 text-xs" x-show="deleteTarget">
+                        <p class="font-bold text-primary-dark" x-text="deleteTarget?.employee"></p>
+                        <p class="text-ink-muted">
+                            <span x-text="deleteTarget?.division"></span> · <span x-text="deleteTarget?.date"></span>
+                        </p>
+                        <p class="font-semibold text-primary-dark pt-0.5" x-text="deleteTarget?.shift"></p>
+                    </div>
+
+                    <form method="POST" :action="deleteTarget?.action || '#'" class="flex items-center justify-end gap-2.5 pt-1">
+                        @csrf
+                        @method('DELETE')
+                        <input type="hidden" name="filter_start_date" value="{{ $weekStart->toDateString() }}">
+                        <input type="hidden" name="filter_division" value="{{ $divisionFilter }}">
+                        <input type="hidden" name="filter_user_id" value="{{ $userIdFilter ?? '' }}">
+
+                        <button
+                            type="button"
+                            @click="closeDeleteModal()"
+                            class="min-h-[44px] rounded-xl bg-surface-muted hover:bg-border px-4 py-2 text-xs font-bold text-primary-dark transition cursor-pointer">
+                            Batal
+                        </button>
+                        <button
+                            type="submit"
+                            class="min-h-[44px] rounded-xl bg-danger hover:opacity-90 px-4 py-2 text-xs font-bold text-white transition cursor-pointer">
+                            Ya, Hapus Jadwal
+                        </button>
+                    </form>
+                </div>
             </div>
         </div>
     </div>

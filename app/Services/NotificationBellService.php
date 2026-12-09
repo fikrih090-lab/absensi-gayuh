@@ -8,12 +8,36 @@ use App\Models\AttendancePenalty;
 use App\Models\LeaveRequest;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Cache;
 
 class NotificationBellService
 {
+    public const string VERSION_CACHE_KEY = 'notif.bell.version';
+
+    private const int TTL_SECONDS = 30;
+
     /**
-     * Build role-appropriate notification items for the topbar bell dropdown.
-     *
+     * @var array<string, array{items: list<array<string, string>>, total: int}>
+     */
+    private array $resolved = [];
+
+    public function __construct(
+        private readonly AttendanceService $attendanceService,
+    ) {}
+
+    public static function flushCache(): void
+    {
+        $nextVersion = ((int) Cache::get(self::VERSION_CACHE_KEY, 1)) + 1;
+        Cache::forever(self::VERSION_CACHE_KEY, $nextVersion);
+    }
+
+    public function forget(): void
+    {
+        $this->resolved = [];
+        self::flushCache();
+    }
+
+    /**
      * @return array{
      *     items: list<array{
      *         id: string,
@@ -33,14 +57,26 @@ class NotificationBellService
             return ['items' => [], 'total' => 0];
         }
 
-        $timezone = config('app.timezone', 'Asia/Jakarta');
-        $now = CarbonImmutable::now($timezone);
+        $version = (int) Cache::get(self::VERSION_CACHE_KEY, 1);
+        $scope = $user->isManagement() ? 'mgmt' : 'emp';
+        $cacheKey = sprintf('notif.bell.v%d.%s.u%d', $version, $scope, $user->id);
 
-        if ($user->isManagement()) {
-            return $this->forManagement($user, $now);
+        if (isset($this->resolved[$cacheKey])) {
+            return $this->resolved[$cacheKey];
         }
 
-        return $this->forEmployee($user, $now);
+        $this->resolved[$cacheKey] = Cache::remember($cacheKey, self::TTL_SECONDS, function () use ($user, $scope): array {
+            $timezone = config('app.timezone', 'Asia/Jakarta');
+            $now = CarbonImmutable::now($timezone);
+
+            if ($scope === 'mgmt') {
+                return $this->forManagement($user, $now);
+            }
+
+            return $this->forEmployee($user, $now);
+        });
+
+        return $this->resolved[$cacheKey];
     }
 
     /**
@@ -51,14 +87,12 @@ class NotificationBellService
         $items = [];
 
         if ($user->isHrd()) {
-            $openSelf = $user->attendances()
-                ->with('shift:id,name,start_time,end_time,is_overnight')
-                ->openWithinHours(AttendanceService::OVERNIGHT_WINDOW_HOURS, $now)
-                ->first();
+            $openSelf = $this->attendanceService->findActiveOpenSession($user, $now);
 
             if ($openSelf !== null) {
-                $shiftEnd = $openSelf->shift?->windowBoundsForWorkDate(
+                $shiftEnd = $openSelf->shift?->windowBoundsForAttendance(
                     $openSelf->work_date->toDateString(),
+                    $openSelf->clock_in_at,
                     $now->getTimezone()->getName()
                 )['end'];
                 $readyToClockOut = $shiftEnd === null || $now->greaterThanOrEqualTo($shiftEnd);
@@ -117,12 +151,14 @@ class NotificationBellService
         }
 
         $missingClockOuts = Attendance::query()
-            ->with('user:id,name,division')
+            ->with(['user:id,name,division', 'shift:id,name,start_time,end_time,is_overnight', 'checkout'])
             ->missingClockOut()
             ->where('work_date', '>=', $now->subDays(30)->toDateString())
             ->latest('work_date')
-            ->limit(3)
-            ->get();
+            ->limit(6)
+            ->get()
+            ->filter(fn (Attendance $att): bool => $att->isEffectivelyMissingClockOut($now))
+            ->take(3);
 
         foreach ($missingClockOuts as $att) {
             $items[] = [
@@ -149,14 +185,12 @@ class NotificationBellService
     {
         $items = [];
 
-        $openSession = $user->attendances()
-            ->with('shift:id,name,start_time,end_time,is_overnight')
-            ->openWithinHours(AttendanceService::OVERNIGHT_WINDOW_HOURS, $now)
-            ->first();
+        $openSession = $this->attendanceService->findActiveOpenSession($user, $now);
 
         if ($openSession !== null) {
-            $shiftEnd = $openSession->shift?->windowBoundsForWorkDate(
+            $shiftEnd = $openSession->shift?->windowBoundsForAttendance(
                 $openSession->work_date->toDateString(),
+                $openSession->clock_in_at,
                 $now->getTimezone()->getName()
             )['end'];
             $readyToClockOut = $shiftEnd === null || $now->greaterThanOrEqualTo($shiftEnd);

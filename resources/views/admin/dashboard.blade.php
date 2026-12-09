@@ -399,7 +399,7 @@
                                 $resolvedClockOutAt = $att->resolvedClockOutAt();
                                 $resolvedClockOutOffice = $att->resolvedClockOutOffice();
                                 $resolvedDistanceOut = $att->resolvedDistanceOutMeters();
-                                $isMissingClockOut = $att->is_missing_clock_out && $resolvedClockOutAt === null;
+                                $isMissingClockOut = $att->isEffectivelyMissingClockOut();
                                 $isCrossDayCheckout = $resolvedClockOutAt !== null && $resolvedClockOutAt->toDateString() !== $att->work_date->toDateString();
                                 $inspectPayload = [
                                 'employeeName' => $att->user?->name ?? '-',
@@ -458,6 +458,8 @@
                                             {{ $resolvedClockOutAt->format('H:i') }}@if ($isCrossDayCheckout) <span class="text-[11px] font-semibold text-ink-muted">(+1h)</span>@endif
                                             @elseif ($isMissingClockOut)
                                             <span class="text-danger">Lupa Pulang</span>
+                                            @elseif ($att->clock_in_at)
+                                            <span class="text-xs font-semibold text-primary">Aktif</span>
                                             @else
                                             --:--
                                             @endif

@@ -303,7 +303,7 @@
                             $rowClockOutAt = $att->resolvedClockOutAt();
                             $rowClockOutOffice = $att->resolvedClockOutOffice();
                             $rowDistanceOut = $att->resolvedDistanceOutMeters();
-                            $rowIsMissingClockOut = $att->is_missing_clock_out && $rowClockOutAt === null;
+                            $rowIsMissingClockOut = $att->isEffectivelyMissingClockOut();
                             $rowIsCrossDayCheckout = $rowClockOutAt !== null && $rowClockOutAt->toDateString() !== $att->work_date->toDateString();
                             $detailPayload = [
                                 'employeeName' => $att->user?->name ?? '-',
@@ -316,7 +316,7 @@
                                 'clockIn' => $att->clock_in_at?->format('H:i:s') ?? '--:--',
                                 'clockOut' => $rowClockOutAt
                                     ? $rowClockOutAt->format('H:i:s').($rowIsCrossDayCheckout ? ' (+1h)' : '')
-                                    : ($rowIsMissingClockOut ? 'Tidak Absen Pulang' : 'Belum Pulang'),
+                                    : ($rowIsMissingClockOut ? 'Tidak Absen Pulang' : ($att->clock_in_at ? 'Sedang Berlangsung' : 'Belum Pulang')),
                                 'hasCheckedOut' => $rowClockOutAt !== null,
                                 'workDuration' => $att->formattedWorkDuration() ?? '-',
                                 'statusLabel' => $att->status->label(),
@@ -388,6 +388,8 @@
                                     @endif
                                     @elseif ($rowIsMissingClockOut)
                                     <span class="font-bold text-danger">Tidak Absen Pulang</span>
+                                    @elseif ($att->clock_in_at)
+                                    <span class="font-semibold text-primary">Sedang Berlangsung</span>
                                     @else
                                     <span class="text-ink-muted">-</span>
                                     @endif

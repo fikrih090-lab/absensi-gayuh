@@ -59,5 +59,6 @@ class AdminBadgeService
     {
         $this->resolved = null;
         Cache::forget(self::CACHE_KEY);
+        NotificationBellService::flushCache();
     }
 }

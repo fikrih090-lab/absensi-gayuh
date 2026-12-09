@@ -127,7 +127,7 @@ class DashboardController extends Controller
 
         $items = match ($category) {
             'present' => Attendance::query()
-                ->with(['user:id,employee_code,name,division', 'office:id,name', 'clockOutOffice:id,name', 'checkout.office:id,name', 'shift:id,name'])
+                ->with(['user:id,employee_code,name,division', 'office:id,name', 'clockOutOffice:id,name', 'checkout.office:id,name', 'shift:id,name,start_time,end_time,is_overnight'])
                 ->forDate($selectedDateString)
                 ->whereIn('status', [AttendanceStatus::Present->value, AttendanceStatus::FieldDuty->value])
                 ->orderBy('clock_in_at')
@@ -135,9 +135,10 @@ class DashboardController extends Controller
                 ->map(function (Attendance $att): array {
                     $clockOutAt = $att->resolvedClockOutAt();
                     $clockOutOffice = $att->resolvedClockOutOffice();
+                    $isMissingClockOut = $att->isEffectivelyMissingClockOut();
                     $clockOutTimeText = $clockOutAt !== null
                         ? $clockOutAt->format('H:i').($clockOutAt->toDateString() !== $att->work_date->toDateString() ? ' (+1h)' : '')
-                        : ($att->is_missing_clock_out ? 'Lupa Pulang' : '--:--');
+                        : ($isMissingClockOut ? 'Lupa Pulang' : 'Aktif');
 
                     return [
                         'name' => $att->user?->name ?? '-',

@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Casts\DateOnlyCast;
 use App\Enums\AttendanceStatus;
+use App\Services\MissingClockOutService;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Database\Factories\AttendanceFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -276,6 +278,21 @@ class Attendance extends Model
     public function hasCheckedOut(): bool
     {
         return $this->resolvedClockOutAt() !== null;
+    }
+
+    /**
+     * Never report an active shift as missing clock-out before its effective shift end + grace/overtime cutoff passes.
+     */
+    public function isEffectivelyMissingClockOut(?CarbonInterface $referenceTime = null): bool
+    {
+        if (! $this->is_missing_clock_out || $this->hasCheckedOut()) {
+            return false;
+        }
+
+        $timezone = config('app.timezone', 'Asia/Jakarta');
+        $now = CarbonImmutable::instance($referenceTime ?? now())->setTimezone($timezone);
+
+        return ! app(MissingClockOutService::class)->isWithinOvertimeGraceWindow($this, $now, $timezone);
     }
 
     private function resolveCheckoutRelation(): ?AttendanceCheckout

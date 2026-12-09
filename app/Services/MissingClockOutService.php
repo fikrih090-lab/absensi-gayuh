@@ -35,14 +35,14 @@ class MissingClockOutService
             ? CarbonImmutable::instance($attendance->clock_in_at)->setTimezone($tz)
             : CarbonImmutable::parse($workDate.' 00:00:00', $tz);
 
-        if ($shift !== null && $shift->isOvernightShift()) {
-            $shiftEndAt = $shift->windowBoundsForWorkDate($workDate, $tz)['end'];
+        if ($shift !== null && $shift->isNightShift()) {
+            $bounds = $shift->windowBoundsForAttendance($workDate, $attendance->clock_in_at, $tz);
 
-            return $shiftEndAt->addHours(self::OVERNIGHT_TOLERANCE_HOURS);
+            return $bounds['end']->addHours(self::OVERNIGHT_TOLERANCE_HOURS);
         }
 
         if ($shift !== null) {
-            $bounds = $shift->windowBoundsForWorkDate($workDate, $tz);
+            $bounds = $shift->windowBoundsForAttendance($workDate, $attendance->clock_in_at, $tz);
             $overtimeDeadline = $clockInAt->addHours(self::REGULAR_OVERTIME_TOLERANCE_HOURS);
             $nextDayShiftStart = $bounds['start']->addDay();
 
@@ -147,6 +147,7 @@ class MissingClockOutService
 
         if ($marked > 0) {
             Cache::forget('admin.nav.badges');
+            NotificationBellService::flushCache();
         }
 
         return [
