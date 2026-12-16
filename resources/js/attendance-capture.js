@@ -1,6 +1,7 @@
 import { formatWibLongDate, formatWibTime } from './wib-clock';
 import { createFaceDetector } from './face-detector';
 import { MAX_GPS_ACCURACY_METERS, evaluateOfficeLocations } from './attendance/geo-utils';
+import { createLivenessSession } from './attendance/liveness-verifier';
 import {
     drawBrandLogoStamp,
     drawFaceOverlayBoxes,
@@ -61,9 +62,20 @@ function register(Alpine) {
         faceDetector: null,
         faceDetectorStatus: 'idle',
         faceDetectorEngine: null,
+        faceHasLandmarks: false,
         faceDetected: false,
         faceCount: 0,
-        faceWarningAcknowledged: false,
+        livenessSession: null,
+        livenessVerified: false,
+        livenessStepIndex: 0,
+        livenessTotalSteps: 2,
+        livenessInstruction: 'Arahkan wajah ke kamera',
+        livenessCompleted: [],
+        livenessWarning: null,
+        livenessSpoofSuspected: false,
+        livenessScore: 0,
+        livenessRemainingSeconds: 0,
+        livenessProgressPercent: 0,
         faceLoopTimer: null,
         faceLoopSessionId: 0,
 
@@ -156,19 +168,23 @@ function register(Alpine) {
         },
 
         get faceStatusLabel() {
-            if (this.facingMode !== 'user') {
-                return 'Kamera belakang aktif';
-            }
             if (this.faceDetectorStatus === 'loading') {
-                return 'Menyiapkan deteksi wajah...';
+                return 'Menyiapkan verifikasi keaslian wajah...';
             }
             if (this.faceDetectorStatus === 'fallback') {
-                return 'Deteksi wajah tidak didukung browser ini (mode standar)';
+                return 'Mode standar aktif (akan diverifikasi HRD)';
             }
             if (this.faceDetectorStatus === 'ready') {
-                return this.faceDetected
-                    ? (this.faceCount > 1 ? `Wajah terdeteksi (${this.faceCount})` : 'Wajah terdeteksi')
-                    : 'Arahkan wajah ke kamera';
+                if (this.livenessVerified && this.faceDetected && this.faceCount === 1) {
+                    return `Wajah asli terverifikasi (${this.livenessRemainingSeconds} dtk)`;
+                }
+                if (this.faceCount > 1) {
+                    return `Wajah terdeteksi (${this.faceCount}) - hanya boleh 1 wajah`;
+                }
+                if (this.faceDetected) {
+                    return `Wajah terdeteksi · Langkah ${Math.min(this.livenessStepIndex + 1, this.livenessTotalSteps)}/${this.livenessTotalSteps}`;
+                }
+                return 'Arahkan wajah ke kamera';
             }
             return 'Arahkan wajah ke kamera';
         },
@@ -178,6 +194,21 @@ function register(Alpine) {
                 return false;
             }
             return this.distanceMeters <= Number(this.office.radiusMeters);
+        },
+
+        get livenessReadyForCapture() {
+            if (this.faceDetectorStatus === 'fallback') {
+                return true;
+            }
+            if (this.faceDetectorStatus !== 'ready') {
+                return false;
+            }
+            return (
+                this.livenessVerified &&
+                this.faceDetected &&
+                this.faceCount === 1 &&
+                !this.livenessSpoofSuspected
+            );
         },
 
         get cameraSubmitHint() {
@@ -201,7 +232,13 @@ function register(Alpine) {
             if (this.selectedAction === 'clock_out' && !this.canSelectClockOut) {
                 return `Belum waktunya pulang (dibuka mulai ${this.minClockOutLabel} WIB).`;
             }
-            return 'Pastikan kamera dan GPS siap sebelum mengambil foto.';
+            if (this.faceDetectorStatus === 'loading') {
+                return 'Menyiapkan verifikasi keaslian wajah (anti-foto layar HP)...';
+            }
+            if (this.faceDetectorStatus === 'ready' && !this.livenessReadyForCapture) {
+                return this.livenessWarning || this.livenessInstruction || 'Ikuti instruksi gerakan wajah untuk membuka tombol Ambil Foto.';
+            }
+            return 'Pastikan kamera, verifikasi wajah, dan GPS siap sebelum mengambil foto.';
         },
 
         officeEvaluationById(officeId) {
@@ -413,7 +450,8 @@ function register(Alpine) {
                 this.gpsStatus === 'ready' &&
                 this.accuracy !== null &&
                 this.accuracy <= MAX_GPS_ACCURACY_METERS &&
-                this.locationAllowed
+                this.locationAllowed &&
+                this.livenessReadyForCapture
             );
         },
 
@@ -675,7 +713,6 @@ function register(Alpine) {
                 }
 
                 this.cameraStatus = 'ready';
-                this.faceWarningAcknowledged = false;
                 this.startFaceDetection();
                 return true;
             } catch (err) {
@@ -724,6 +761,28 @@ function register(Alpine) {
             );
         },
 
+        applyLivenessSnapshot(snap) {
+            if (!snap) {
+                return;
+            }
+            this.livenessVerified = Boolean(snap.verified);
+            this.livenessStepIndex = Number(snap.stepIndex) || 0;
+            this.livenessTotalSteps = Number(snap.totalSteps) || 2;
+            this.livenessInstruction = snap.instruction || 'Arahkan wajah ke kamera';
+            this.livenessCompleted = Array.isArray(snap.completed) ? snap.completed : [];
+            this.livenessWarning = snap.warning || null;
+            this.livenessSpoofSuspected = Boolean(snap.spoofSuspected);
+            this.livenessScore = Number(snap.score) || 0;
+            this.livenessRemainingSeconds = Number(snap.remainingSeconds) || 0;
+            this.livenessProgressPercent = Number(snap.progressPercent) || 0;
+        },
+
+        resetLivenessChallenge() {
+            if (this.livenessSession) {
+                this.applyLivenessSnapshot(this.livenessSession.reset(this.faceHasLandmarks));
+            }
+        },
+
         async startFaceDetection() {
             this.stopFaceDetection();
 
@@ -731,11 +790,7 @@ function register(Alpine) {
                 return;
             }
 
-            if (this.facingMode !== 'user') {
-                this.faceDetectorStatus = 'idle';
-                return;
-            }
-
+            // Enforce active liveness on BOTH front and rear cameras to prevent 2-phone photo spoofing via rear camera.
             const sessionId = ++this.faceLoopSessionId;
             this.faceDetectorStatus = 'loading';
             this.faceDetected = false;
@@ -751,11 +806,14 @@ function register(Alpine) {
             }
 
             this.faceDetectorEngine = initResult.engine;
+            this.faceHasLandmarks = Boolean(initResult.hasLandmarks);
             if (!initResult.ready) {
                 this.faceDetectorStatus = 'fallback';
                 return;
             }
 
+            this.livenessSession = createLivenessSession(this.faceHasLandmarks);
+            this.applyLivenessSnapshot(this.livenessSession.snapshot());
             this.faceDetectorStatus = 'ready';
 
             const runTick = async () => {
@@ -782,17 +840,22 @@ function register(Alpine) {
                     this.faceDetectorEngine = result.engine;
                     this.faceCount = result.boxes.length;
                     this.faceDetected = result.boxes.length > 0;
-                    if (this.faceDetected) {
-                        this.faceWarningAcknowledged = false;
-                        if (this.submitError && this.submitError.includes('Wajah belum terdeteksi')) {
-                            this.submitError = null;
-                        }
+
+                    if (this.livenessSession) {
+                        const snap = this.livenessSession.update({
+                            videoEl: video,
+                            boxes: result.boxes,
+                            landmarks: result.landmarks || [],
+                            mirrored: this.facingMode === 'user',
+                        });
+                        this.applyLivenessSnapshot(snap);
                     }
+
                     this.drawFaceBoundingBoxes(result.boxes);
                 }
 
                 if (sessionId === this.faceLoopSessionId && this.cameraOpen) {
-                    this.faceLoopTimer = window.setTimeout(runTick, 280);
+                    this.faceLoopTimer = window.setTimeout(runTick, 220);
                 }
             };
 
@@ -807,6 +870,14 @@ function register(Alpine) {
             }
             this.faceDetected = false;
             this.faceCount = 0;
+            this.livenessVerified = false;
+            this.livenessStepIndex = 0;
+            this.livenessCompleted = [];
+            this.livenessWarning = null;
+            this.livenessSpoofSuspected = false;
+            this.livenessScore = 0;
+            this.livenessRemainingSeconds = 0;
+            this.livenessProgressPercent = 0;
             this.clearFaceOverlay();
         },
 
@@ -889,28 +960,17 @@ function register(Alpine) {
                 return;
             }
 
-            // When front camera face detector is active and no face is detected yet, run one immediate verification check
-            // and warn gently on the first tap without permanently locking out employees in low-light environments.
-            if (
-                this.facingMode === 'user' &&
-                this.faceDetectorStatus === 'ready' &&
-                !this.faceDetected &&
-                !this.faceWarningAcknowledged &&
-                this.faceDetector &&
-                this.$refs?.videoEl
-            ) {
-                const liveCheck = await this.faceDetector.detect(this.$refs.videoEl);
-                if (liveCheck.fallback) {
-                    this.faceDetectorStatus = 'fallback';
-                } else if (liveCheck.boxes.length > 0) {
-                    this.faceDetected = true;
-                    this.faceCount = liveCheck.boxes.length;
-                    this.drawFaceBoundingBoxes(liveCheck.boxes);
-                } else {
-                    this.faceWarningAcknowledged = true;
-                    this.submitError = 'Wajah belum terdeteksi jelas. Arahkan wajah ke kamera lalu tekan Ambil Foto lagi (atau tekan sekali lagi untuk tetap memotret).';
-                    return;
-                }
+            // Snapshot liveness verification proof right before pausing detection loop.
+            const livenessStatusPayload =
+                this.faceDetectorStatus === 'ready'
+                    ? (this.livenessSpoofSuspected ? 'spoof_suspected' : (this.livenessVerified ? 'verified' : 'failed'))
+                    : 'fallback';
+            const livenessChallengesPayload = this.livenessCompleted.join(',');
+            const livenessScorePayload = this.livenessScore;
+
+            if (this.faceDetectorStatus === 'ready' && livenessStatusPayload !== 'verified') {
+                this.submitError = 'Verifikasi keaslian wajah belum selesai. Ikuti instruksi gerakan wajah secara langsung.';
+                return;
             }
 
             const action = this.selectedAction;
@@ -935,6 +995,11 @@ function register(Alpine) {
                 formData.append('longitude', String(this.longitude));
                 formData.append('accuracy', String(this.accuracy));
                 formData.append('client_stamped', '1');
+                formData.append('liveness_status', livenessStatusPayload);
+                if (livenessChallengesPayload) {
+                    formData.append('liveness_challenges', livenessChallengesPayload);
+                }
+                formData.append('liveness_score', String(livenessScorePayload));
                 formData.append('photo', captured.blob, `selfie-${action}.${captured.extension}`);
                 if (action === 'clock_in' && this.isDynamicShift && this.selectedShiftId) {
                     formData.append('shift_id', String(this.selectedShiftId));
@@ -1025,7 +1090,7 @@ function register(Alpine) {
                 this.submitError = err?.message || 'Terjadi kendala saat mengambil foto atau menghubungi server.';
             } finally {
                 this.submitting = false;
-                if (this.cameraOpen && this.cameraStatus === 'ready' && this.facingMode === 'user') {
+                if (this.cameraOpen && this.cameraStatus === 'ready') {
                     this.startFaceDetection();
                 }
             }

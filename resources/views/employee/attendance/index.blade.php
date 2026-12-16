@@ -619,7 +619,7 @@
             <canvas
                 x-ref="faceOverlayEl"
                 class="absolute inset-0 h-full w-full pointer-events-none"
-                x-show="cameraStatus === 'ready' && facingMode === 'user'"
+                x-show="cameraStatus === 'ready'"
                 aria-hidden="true"></canvas>
 
             <div class="relative z-10 flex items-center justify-between gap-3 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 bg-gradient-to-b from-slate-950/90 via-slate-950/55 to-transparent">
@@ -654,17 +654,19 @@
                 </button>
             </div>
 
-            <div class="relative z-10 flex-1 flex flex-col items-center justify-center p-6 pointer-events-none gap-4">
+            <div class="relative z-10 flex-1 flex flex-col items-center justify-center p-6 pointer-events-none gap-3">
                 <div
-                    x-show="cameraStatus === 'ready' && facingMode === 'user'"
+                    x-show="cameraStatus === 'ready'"
                     x-cloak
                     role="status"
                     aria-live="polite"
-                    :class="faceDetectorStatus === 'ready' && faceDetected
-                        ? 'bg-emerald-500/90 border-emerald-300/60 text-slate-950'
-                        : (faceDetectorStatus === 'fallback'
-                            ? 'bg-slate-900/85 border-amber-300/50 text-amber-200'
-                            : 'bg-slate-900/85 border-white/25 text-white')"
+                    :class="faceDetectorStatus === 'ready' && livenessVerified && faceDetected && faceCount === 1
+                        ? 'bg-emerald-500/95 border-emerald-300/70 text-slate-950'
+                        : (livenessWarning || faceCount > 1
+                            ? 'bg-rose-600/95 border-rose-300/70 text-white'
+                            : (faceDetectorStatus === 'fallback'
+                                ? 'bg-slate-900/90 border-amber-300/60 text-amber-200'
+                                : 'bg-slate-900/90 border-white/25 text-white'))"
                     class="inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-bold shadow-float">
                     <span
                         x-show="faceDetectorStatus === 'loading'"
@@ -672,7 +674,7 @@
                         aria-hidden="true"></span>
                     <span
                         x-show="faceDetectorStatus === 'ready'"
-                        :class="faceDetected ? 'bg-slate-950' : 'bg-amber-400'"
+                        :class="livenessVerified && faceDetected && faceCount === 1 ? 'bg-slate-950' : (livenessWarning || faceCount > 1 ? 'bg-white' : 'bg-amber-400')"
                         class="h-2.5 w-2.5 rounded-full"
                         aria-hidden="true"></span>
                     <span
@@ -683,14 +685,31 @@
                 </div>
 
                 <div
-                    x-show="cameraStatus === 'ready' && facingMode === 'user'"
-                    :class="faceDetectorStatus === 'ready' && faceDetected ? 'border-emerald-400' : 'border-white/65'"
-                    class="h-56 w-44 sm:h-64 sm:w-52 rounded-full border-2 border-dashed transition-colors duration-200"
-                    aria-hidden="true"></div>
-                <div
-                    x-show="cameraStatus === 'ready' && facingMode === 'environment'"
+                    x-show="cameraStatus === 'ready' && faceDetectorStatus === 'ready'"
                     x-cloak
-                    class="h-56 w-64 sm:h-64 sm:w-80 rounded-2xl border-2 border-dashed border-white/65"
+                    class="w-full max-w-xs rounded-2xl border px-4 py-2.5 text-center shadow-float transition-colors"
+                    :class="livenessVerified && faceDetected && faceCount === 1
+                        ? 'bg-emerald-950/85 border-emerald-400/70 text-emerald-100'
+                        : (livenessWarning || faceCount > 1
+                            ? 'bg-rose-950/90 border-rose-400/70 text-rose-100'
+                            : 'bg-slate-950/85 border-accent/60 text-white')">
+                    <p
+                        class="text-xs sm:text-sm font-bold leading-snug"
+                        x-text="livenessWarning || livenessInstruction"></p>
+                    <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+                        <div
+                            class="h-full rounded-full transition-all duration-300"
+                            :class="livenessVerified ? 'bg-emerald-400' : 'bg-accent'"
+                            :style="`width: ${livenessProgressPercent}%`"></div>
+                    </div>
+                </div>
+
+                <div
+                    x-show="cameraStatus === 'ready'"
+                    :class="faceDetectorStatus === 'ready' && livenessVerified && faceDetected && faceCount === 1
+                        ? 'border-emerald-400'
+                        : (livenessWarning || faceCount > 1 ? 'border-rose-400' : 'border-white/65')"
+                    class="h-56 w-44 sm:h-64 sm:w-52 rounded-full border-2 border-dashed transition-colors duration-200"
                     aria-hidden="true"></div>
 
                 <div x-show="cameraStatus === 'loading'" role="status" class="pointer-events-auto text-center px-6 text-white space-y-2.5 rounded-2xl bg-slate-900/90 border border-white/15 py-5">

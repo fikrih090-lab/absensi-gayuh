@@ -24,6 +24,9 @@ abstract class AttendanceCaptureRequest extends FormRequest
             'longitude' => ['required', 'numeric', 'between:-180,180'],
             'accuracy' => ['required', 'numeric', 'min:0', 'max:100'],
             'client_stamped' => ['nullable', 'boolean'],
+            'liveness_status' => ['nullable', 'string', 'in:verified,fallback,failed,spoof_suspected'],
+            'liveness_challenges' => ['nullable', 'string', 'max:120'],
+            'liveness_score' => ['nullable', 'integer', 'min:0', 'max:100'],
             'photo' => [
                 'required',
                 'file',

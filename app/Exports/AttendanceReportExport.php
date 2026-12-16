@@ -19,6 +19,7 @@ class AttendanceReportExport implements Export, WithMultipleSheets
         private readonly ?Builder $detailQuery = null,
         private readonly bool $includePayrollSummary = true,
         private readonly bool $includeDailyDetails = true,
+        private readonly bool $financePenaltyOnly = false,
     ) {}
 
     /**
@@ -29,7 +30,9 @@ class AttendanceReportExport implements Export, WithMultipleSheets
         $sheets = [];
 
         if ($this->includePayrollSummary) {
-            $sheets[] = new AttendancePayrollSummarySheet($this->summaryRows);
+            $sheets[] = $this->financePenaltyOnly
+                ? new AttendanceFinancePenaltySheet($this->summaryRows)
+                : new AttendancePayrollSummarySheet($this->summaryRows);
         }
 
         if ($this->includeDailyDetails && $this->detailQuery !== null) {

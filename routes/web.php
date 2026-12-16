@@ -176,10 +176,10 @@ Route::middleware(['auth', 'active'])->group(function (): void {
         ->group(function (): void {
             Route::get('/laporan', [AdminReportController::class, 'index'])->name('reports.index');
             Route::get('/laporan/export/excel', [AdminReportController::class, 'exportExcel'])
-                ->middleware('throttle:10,1')
+                ->middleware('throttle:30,1')
                 ->name('reports.export.excel');
             Route::get('/laporan/export/pdf', [AdminReportController::class, 'exportPdf'])
-                ->middleware('throttle:10,1')
+                ->middleware('throttle:30,1')
                 ->name('reports.export.pdf');
         });
 });

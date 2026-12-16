@@ -62,10 +62,11 @@ class PwaAssetsAndManifestTest extends TestCase
         $this->assertSame(180, $appleInfo[0]);
         $this->assertSame(180, $appleInfo[1]);
 
-        // Verify Service Worker strictly excludes private media and non-GET requests
+        // Verify Service Worker strictly excludes private media, export downloads, and non-GET requests
         $swContent = (string) file_get_contents($swPath);
         $this->assertStringContainsString("request.method !== 'GET'", $swContent);
         $this->assertStringContainsString('/media/', $swContent);
+        $this->assertStringContainsString('/export/', $swContent);
         $this->assertStringContainsString('/offline.html', $swContent);
     }
 

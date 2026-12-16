@@ -125,6 +125,9 @@ class AttendanceController extends Controller
             userAgent: $request->userAgent(),
             shiftId: $requestedShiftId !== null ? (int) $requestedShiftId : null,
             clientStamped: $request->boolean('client_stamped'),
+            livenessStatus: $request->validated('liveness_status'),
+            livenessChallenges: $request->validated('liveness_challenges'),
+            livenessScore: $request->filled('liveness_score') ? (int) $request->validated('liveness_score') : null,
         );
 
         $now = CarbonImmutable::now(config('app.timezone', 'Asia/Jakarta'));
@@ -172,6 +175,9 @@ class AttendanceController extends Controller
             accuracy: (float) $request->validated('accuracy'),
             photo: $request->file('photo'),
             clientStamped: $request->boolean('client_stamped'),
+            livenessStatus: $request->validated('liveness_status'),
+            livenessChallenges: $request->validated('liveness_challenges'),
+            livenessScore: $request->filled('liveness_score') ? (int) $request->validated('liveness_score') : null,
         );
 
         $clockOutAt = $attendance->resolvedClockOutAt();
@@ -214,6 +220,9 @@ class AttendanceController extends Controller
             accuracy: (float) $request->validated('accuracy'),
             photo: $request->file('photo'),
             clientStamped: $request->boolean('client_stamped'),
+            livenessStatus: $request->validated('liveness_status'),
+            livenessChallenges: $request->validated('liveness_challenges'),
+            livenessScore: $request->filled('liveness_score') ? (int) $request->validated('liveness_score') : null,
         );
 
         $recordedAt = $slot === 2 ? $attendance->midnight_check_2_at : $attendance->midnight_check_1_at;

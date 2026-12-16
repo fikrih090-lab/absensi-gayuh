@@ -6,6 +6,7 @@ use App\Enums\AttendanceStatus;
 use App\Enums\LeaveType;
 use App\Enums\UserRole;
 use App\Exports\AttendanceDailyDetailSheet;
+use App\Exports\AttendanceFinancePenaltySheet;
 use App\Exports\AttendancePayrollSummarySheet;
 use App\Exports\AttendanceReportExport;
 use App\Http\Requests\Admin\ClearReportAttendancesRequest;
@@ -138,12 +139,20 @@ class AdminFinanceRoleAndPayrollAccessTest extends TestCase
         $this->actingAs($finance)
             ->get(route('admin.reports.index', array_merge($params, ['tab' => 'detail'])))
             ->assertOk()
-            ->assertSee('Rekapitulasi Payroll Karyawan')
+            ->assertSee('Rekapitulasi Denda &amp; Keterlambatan Payroll', false)
             ->assertSee('Rekap Payroll')
+            ->assertSee('Jumlah Telat')
+            ->assertSee('Total Menit Telat')
+            ->assertSee('Total Denda (Rp)')
             ->assertSee('Export Excel Payroll (.xlsx)')
             ->assertSee('Export PDF Payroll')
             ->assertSee('Budi Teknisi')
             ->assertSee('EMP-901')
+            ->assertDontSee('Dinas Luar')
+            ->assertDontSee('Jam Kerja')
+            ->assertDontSee('Tdk Pulang')
+            ->assertDontSee('Potong Cuti')
+            ->assertDontSee('Anomali')
             ->assertDontSee('Log Harian (')
             ->assertDontSee('+ Tambah Data Rekap')
             ->assertDontSee('Clear All Data')
@@ -181,10 +190,12 @@ class AdminFinanceRoleAndPayrollAccessTest extends TestCase
         $pdfRes = $this->actingAs($finance)->get(route('admin.reports.export.pdf', $params));
         $pdfRes->assertOk();
         $this->assertStringContainsString('application/pdf', (string) $pdfRes->headers->get('content-type'));
-        $this->assertStringContainsString('laporan-payroll-', (string) $pdfRes->headers->get('content-disposition'));
+        $this->assertStringContainsString('laporan-denda-payroll-', (string) $pdfRes->headers->get('content-disposition'));
         $this->assertStringStartsWith('%PDF-', (string) $pdfRes->getContent());
 
-        // Verify rendered PDF view includes embedded GayuhNet logo and payroll-only section
+        // Verify GD-free JPEG GayuhNet logo exists and renders inside dedicated Admin Finance PDF
+        $pdfLogoPath = public_path('images/logo-gayuh-pdf.jpg');
+        $this->assertFileExists($pdfLogoPath);
         $service = app(AttendanceReportService::class);
         $report = $service->generate(
             CarbonImmutable::parse('2026-12-01', 'Asia/Jakarta')->startOfDay(),
@@ -193,24 +204,26 @@ class AdminFinanceRoleAndPayrollAccessTest extends TestCase
             null,
             includeDetails: false
         );
-        $logoDataUri = 'data:image/png;base64,'.base64_encode((string) file_get_contents(public_path('images/logo-gayuh.png')));
-        $renderedPdfHtml = view('admin.reports.pdf', [
+        $logoDataUri = 'data:image/jpeg;base64,'.base64_encode((string) file_get_contents($pdfLogoPath));
+        $renderedPdfHtml = view('admin.reports.pdf-finance', [
             'report' => $report,
             'divisionFilter' => null,
             'selectedEmployee' => null,
-            'onlyMissingClockOut' => false,
-            'canViewPayroll' => true,
-            'canViewLogs' => false,
             'brandLogoDataUri' => $logoDataUri,
             'printedAt' => now(),
             'printedBy' => $finance,
         ])->render();
 
-        $this->assertStringContainsString('data:image/png;base64,', $renderedPdfHtml);
+        $this->assertStringContainsString('data:image/jpeg;base64,', $renderedPdfHtml);
         $this->assertStringContainsString('alt="Logo GayuhNet"', $renderedPdfHtml);
         $this->assertStringContainsString('GAYUHNET', $renderedPdfHtml);
-        $this->assertStringContainsString('LAPORAN REKAPITULASI PAYROLL', $renderedPdfHtml);
-        $this->assertStringContainsString('Rekapitulasi Payroll per Karyawan', $renderedPdfHtml);
+        $this->assertStringContainsString('REKAPITULASI DENDA', $renderedPdfHtml);
+        $this->assertStringContainsString('Jumlah Telat', $renderedPdfHtml);
+        $this->assertStringContainsString('Total Denda (Rp)', $renderedPdfHtml);
+        $this->assertStringContainsString('TOTAL KESELURUHAN', $renderedPdfHtml);
+        $this->assertStringNotContainsString('Dinas Luar', $renderedPdfHtml);
+        $this->assertStringNotContainsString('Jam Kerja', $renderedPdfHtml);
+        $this->assertStringNotContainsString('Potong Cuti', $renderedPdfHtml);
         $this->assertStringNotContainsString('Detail Log Kehadiran Harian', $renderedPdfHtml);
     }
 
@@ -304,9 +317,13 @@ class AdminFinanceRoleAndPayrollAccessTest extends TestCase
         $this->assertInstanceOf(AttendancePayrollSummarySheet::class, $adminSheets[0]);
         $this->assertInstanceOf(AttendanceDailyDetailSheet::class, $adminSheets[1]);
 
-        $financeSheets = (new AttendanceReportExport($report['summary_rows'], null, true, false))->sheets();
+        $financeSheets = (new AttendanceReportExport($report['summary_rows'], null, true, false, true))->sheets();
         $this->assertCount(1, $financeSheets);
-        $this->assertInstanceOf(AttendancePayrollSummarySheet::class, $financeSheets[0]);
+        $this->assertInstanceOf(AttendanceFinancePenaltySheet::class, $financeSheets[0]);
+        $this->assertSame(
+            ['Kode Karyawan', 'Nama Karyawan', 'Divisi', 'Jumlah Telat (Kali)', 'Total Telat (Menit)', 'Total Denda (Rp)'],
+            $financeSheets[0]->headings()
+        );
 
         $hrdSheets = (new AttendanceReportExport(collect(), $detailQuery, false, true))->sheets();
         $this->assertCount(1, $hrdSheets);

@@ -34,6 +34,13 @@ class AttendanceService
 
     public const string ANTI_FRAUD_REASON = 'Indikasi titip absen (perangkat sama)';
 
+    public const string LIVENESS_FALLBACK_REASON = 'Verifikasi keaslian wajah (liveness) tidak aktif di perangkat - perlu cek foto manual';
+
+    /**
+     * @var list<string>
+     */
+    private const array ALLOWED_LIVENESS_CHALLENGES = ['blink', 'mouth_open', 'turn_left', 'turn_right', 'nod_move'];
+
     public function __construct(
         private readonly GeofenceService $geofenceService,
         private readonly AttendancePhotoService $photoService,
@@ -176,7 +183,10 @@ class AttendanceService
         ?string $userAgent,
         ?CarbonInterface $serverNow = null,
         ?int $shiftId = null,
-        bool $clientStamped = false
+        bool $clientStamped = false,
+        ?string $livenessStatus = null,
+        ?string $livenessChallenges = null,
+        ?int $livenessScore = null
     ): Attendance {
         $now = CarbonImmutable::instance($serverNow ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
 
@@ -187,6 +197,7 @@ class AttendanceService
         }
 
         $this->assertAcceptableAccuracy($accuracy);
+        $livenessFlag = $this->validateLivenessPayload($livenessStatus, $livenessChallenges, $livenessScore);
 
         $allowedOffices = $this->resolveAllowedOfficeLocations($user);
         $geofence = $this->geofenceService->evaluateMultiple($user, $allowedOffices, $latitude, $longitude);
@@ -227,7 +238,8 @@ class AttendanceService
                 $lateMinutes,
                 $status,
                 $normalizedDevice,
-                $normalizedIp
+                $normalizedIp,
+                $livenessFlag
             ): Attendance {
                 // Serialize concurrent clock-in requests from the same employee.
                 User::query()->whereKey($user->id)->lockForUpdate()->first();
@@ -272,6 +284,14 @@ class AttendanceService
                 }
 
                 $flagResult = $this->detectAndFlagSharedDevice($user, $normalizedIp, $normalizedDevice, $now);
+                if ($livenessFlag['flagged']) {
+                    $flagResult = [
+                        'is_flagged' => true,
+                        'flag_reason' => $flagResult['flag_reason']
+                            ? $flagResult['flag_reason'].'; '.$livenessFlag['reason']
+                            : $livenessFlag['reason'],
+                    ];
+                }
 
                 if ($existingAttendance !== null) {
                     $this->archivePriorClockInAttempts($existingAttendance, $now);
@@ -402,7 +422,10 @@ class AttendanceService
         float $accuracy,
         UploadedFile $photo,
         ?CarbonInterface $serverNow = null,
-        bool $clientStamped = false
+        bool $clientStamped = false,
+        ?string $livenessStatus = null,
+        ?string $livenessChallenges = null,
+        ?int $livenessScore = null
     ): Attendance {
         $now = CarbonImmutable::instance($serverNow ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
 
@@ -413,6 +436,7 @@ class AttendanceService
         }
 
         $this->assertAcceptableAccuracy($accuracy);
+        $livenessFlag = $this->validateLivenessPayload($livenessStatus, $livenessChallenges, $livenessScore);
 
         $openAttendance = $this->findActiveOpenSession($user, $now);
 
@@ -449,6 +473,7 @@ class AttendanceService
                 $longitude,
                 $accuracy,
                 $storedPhotoPath,
+                $livenessFlag,
                 &$recoveredMissingClockOut
             ): Attendance {
                 $locked = Attendance::query()
@@ -501,10 +526,17 @@ class AttendanceService
                     $this->penaltyService->clearMissingClockOutPenalty($locked);
                 }
 
+                if ($livenessFlag['flagged'] && ! $locked->is_flagged) {
+                    $locked->update([
+                        'is_flagged' => true,
+                        'flag_reason' => $livenessFlag['reason'],
+                    ]);
+                }
+
                 return $locked->fresh(['user', 'office', 'clockOutOffice', 'checkout.office', 'shift']);
             });
 
-            if ($recoveredMissingClockOut) {
+            if ($recoveredMissingClockOut || $livenessFlag['flagged']) {
                 Cache::forget('admin.nav.badges');
             }
             NotificationBellService::flushCache();
@@ -618,7 +650,10 @@ class AttendanceService
         float $accuracy,
         UploadedFile $photo,
         ?CarbonInterface $serverNow = null,
-        bool $clientStamped = false
+        bool $clientStamped = false,
+        ?string $livenessStatus = null,
+        ?string $livenessChallenges = null,
+        ?int $livenessScore = null
     ): Attendance {
         if (! in_array($slot, [1, 2], true)) {
             throw ValidationException::withMessages([
@@ -635,6 +670,7 @@ class AttendanceService
         $now = CarbonImmutable::instance($serverNow ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
 
         $this->assertAcceptableAccuracy($accuracy);
+        $livenessFlag = $this->validateLivenessPayload($livenessStatus, $livenessChallenges, $livenessScore);
 
         $openAttendance = $this->findActiveOpenSession($user, $now);
 
@@ -695,7 +731,8 @@ class AttendanceService
                 $longitude,
                 $geofence,
                 $storedPhotoPath,
-                $checkpointLateMinutes
+                $checkpointLateMinutes,
+                $livenessFlag
             ): Attendance {
                 $locked = Attendance::query()
                     ->with('checkout')
@@ -725,7 +762,7 @@ class AttendanceService
                 }
 
                 // Intentionally penalty-free: never invoke PenaltyService or alter primary clock-in late_minutes.
-                $locked->update([
+                $midnightPayload = [
                     "midnight_check_{$slot}_at" => $now,
                     "midnight_check_{$slot}_lat" => $latitude,
                     "midnight_check_{$slot}_lng" => $longitude,
@@ -733,11 +770,19 @@ class AttendanceService
                     "midnight_check_{$slot}_office_id" => $checkpointOffice->id,
                     "midnight_check_{$slot}_photo_path" => $storedPhotoPath,
                     "midnight_check_{$slot}_late_minutes" => $checkpointLateMinutes,
-                ]);
+                ];
+                if ($livenessFlag['flagged'] && ! $locked->is_flagged) {
+                    $midnightPayload['is_flagged'] = true;
+                    $midnightPayload['flag_reason'] = $livenessFlag['reason'];
+                }
+                $locked->update($midnightPayload);
 
                 return $locked->fresh(['user', 'office', 'clockOutOffice', 'midnightCheck1Office', 'midnightCheck2Office', 'shift']);
             });
 
+            if ($livenessFlag['flagged']) {
+                Cache::forget('admin.nav.badges');
+            }
             NotificationBellService::flushCache();
 
             $this->telegramNotificationService->dispatchAttendanceNotification($updated, "midnight_check_{$slot}");
@@ -891,6 +936,50 @@ class AttendanceService
             'is_latest' => true,
             'superseded_at' => null,
         ]);
+    }
+
+    /**
+     * Enforce server-side anti-spoofing liveness validation and auto-flag devices that could not run local ML.
+     *
+     * @return array{flagged: bool, reason: ?string}
+     *
+     * @throws ValidationException
+     */
+    private function validateLivenessPayload(
+        ?string $livenessStatus,
+        ?string $livenessChallenges,
+        ?int $livenessScore
+    ): array {
+        if ($livenessStatus === null || $livenessStatus === '') {
+            return ['flagged' => false, 'reason' => null];
+        }
+
+        if (in_array($livenessStatus, ['failed', 'spoof_suspected'], true)) {
+            throw ValidationException::withMessages([
+                'photo' => 'Verifikasi keaslian wajah gagal (terindikasi foto atau layar HP lain). Arahkan wajah asli Anda dan ikuti instruksi gerakan.',
+            ]);
+        }
+
+        if ($livenessStatus === 'fallback') {
+            return [
+                'flagged' => true,
+                'reason' => self::LIVENESS_FALLBACK_REASON,
+            ];
+        }
+
+        $completed = array_values(array_unique(array_filter(
+            array_map('trim', explode(',', (string) ($livenessChallenges ?? ''))),
+            static fn (string $token): bool => in_array($token, self::ALLOWED_LIVENESS_CHALLENGES, true)
+        )));
+
+        $hasMinimumChallenges = count($completed) >= 2 || in_array('nod_move', $completed, true);
+        if (! $hasMinimumChallenges || ($livenessScore ?? 0) < 60) {
+            throw ValidationException::withMessages([
+                'photo' => 'Bukti verifikasi keaslian wajah tidak lengkap. Ulangi instruksi gerakan wajah secara langsung di depan kamera.',
+            ]);
+        }
+
+        return ['flagged' => false, 'reason' => null];
     }
 
     /**

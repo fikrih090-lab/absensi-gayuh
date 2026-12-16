@@ -20,9 +20,13 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\View\View;
+use Maatwebsite\Excel\Excel as ExcelWriter;
 use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Throwable;
 
 class ReportController extends Controller
 {
@@ -161,7 +165,7 @@ class ReportController extends Controller
             );
     }
 
-    public function exportExcel(Request $request): BinaryFileResponse
+    public function exportExcel(Request $request): BinaryFileResponse|RedirectResponse
     {
         $user = $request->user();
         $canViewPayroll = $user?->canViewPayrollSummary() ?? false;
@@ -170,30 +174,55 @@ class ReportController extends Controller
 
         [$startDate, $endDate, $division, $userId, $onlyMissingClockOut] = $this->parseFilters($request);
 
-        $summaryRows = $canViewPayroll
-            ? $this->reportService->generate($startDate, $endDate, $division, $userId, includeDetails: false, onlyMissingClockOut: $onlyMissingClockOut)['summary_rows']
-            : collect();
-        $detailQuery = $canViewLogs
-            ? $this->reportService->detailQuery($startDate, $endDate, $division, $userId, $onlyMissingClockOut)
-            : null;
+        try {
+            if (! app()->runningUnitTests()) {
+                @set_time_limit(120);
+            }
 
-        $prefix = match (true) {
-            $canViewPayroll && $canViewLogs => 'rekap-absensi-payroll',
-            $canViewPayroll => 'rekap-payroll',
-            default => 'rekap-log-harian',
-        };
+            File::ensureDirectoryExists(storage_path('framework/cache/laravel-excel'));
 
-        $filename = sprintf(
-            '%s-%s-sd-%s.xlsx',
-            $prefix,
-            $startDate->format('Ymd'),
-            $endDate->format('Ymd')
-        );
+            $summaryRows = $canViewPayroll
+                ? $this->reportService->generate($startDate, $endDate, $division, $userId, includeDetails: false, onlyMissingClockOut: $onlyMissingClockOut)['summary_rows']
+                : collect();
+            $detailQuery = $canViewLogs
+                ? $this->reportService->detailQuery($startDate, $endDate, $division, $userId, $onlyMissingClockOut)
+                : null;
 
-        return Excel::download(
-            new AttendanceReportExport($summaryRows, $detailQuery, $canViewPayroll, $canViewLogs),
-            $filename
-        );
+            $prefix = match (true) {
+                $canViewPayroll && $canViewLogs => 'rekap-absensi-payroll',
+                $canViewPayroll => 'rekap-payroll',
+                default => 'rekap-log-harian',
+            };
+
+            $filename = sprintf(
+                '%s-%s-sd-%s.xlsx',
+                $prefix,
+                $startDate->format('Ymd'),
+                $endDate->format('Ymd')
+            );
+
+            $isFinancePenaltyOnly = $canViewPayroll && ! $canViewLogs;
+
+            return Excel::download(
+                new AttendanceReportExport($summaryRows, $detailQuery, $canViewPayroll, $canViewLogs, $isFinancePenaltyOnly),
+                $filename,
+                ExcelWriter::XLSX,
+                [
+                    'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    'Cache-Control' => 'no-store, no-cache, must-revalidate',
+                ]
+            );
+        } catch (Throwable $exception) {
+            Log::error('attendance_report.export_excel_failed', [
+                'user_id' => $user?->id,
+                'role' => $user?->role?->value,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return redirect()
+                ->route('admin.reports.index', $request->query())
+                ->with('error', 'Export Excel gagal diproses oleh server. Pastikan ekstensi PHP zip/xml aktif dan folder storage dapat ditulis.');
+        }
     }
 
     public function exportPdf(Request $request): Response|RedirectResponse
@@ -211,43 +240,97 @@ class ReportController extends Controller
                 ->with('error', 'Export PDF dibatasi maksimal 93 hari per unduhan agar performa tetap stabil. Gunakan Export Excel untuk rentang lebih panjang.');
         }
 
-        $report = $this->reportService->generate($startDate, $endDate, $division, $userId, includeDetails: $canViewLogs, onlyMissingClockOut: $onlyMissingClockOut);
-        if (! $canViewPayroll) {
-            $report['summary_rows'] = collect();
+        try {
+            if (! app()->runningUnitTests()) {
+                @set_time_limit(120);
+            }
+
+            $fontDir = storage_path('fonts');
+            $tempDir = storage_path('framework/cache/dompdf');
+            File::ensureDirectoryExists($fontDir);
+            File::ensureDirectoryExists($tempDir);
+
+            $report = $this->reportService->generate($startDate, $endDate, $division, $userId, includeDetails: $canViewLogs, onlyMissingClockOut: $onlyMissingClockOut);
+            if (! $canViewPayroll) {
+                $report['summary_rows'] = collect();
+            }
+            $selectedEmployee = $userId !== null ? User::query()->find($userId) : null;
+
+            $brandLogoDataUri = $this->resolvePdfBrandLogoDataUri();
+
+            $isFinancePenaltyOnly = $canViewPayroll && ! $canViewLogs;
+            $pdfView = $isFinancePenaltyOnly ? 'admin.reports.pdf-finance' : 'admin.reports.pdf';
+            $paperOrientation = $isFinancePenaltyOnly ? 'portrait' : 'landscape';
+
+            $pdf = Pdf::setOption([
+                'fontDir' => $fontDir,
+                'fontCache' => $fontDir,
+                'tempDir' => $tempDir,
+                'isRemoteEnabled' => false,
+                'isHtml5ParserEnabled' => true,
+            ])->loadView($pdfView, [
+                'report' => $report,
+                'divisionFilter' => $division,
+                'selectedEmployee' => $selectedEmployee,
+                'onlyMissingClockOut' => $onlyMissingClockOut,
+                'canViewPayroll' => $canViewPayroll,
+                'canViewLogs' => $canViewLogs,
+                'brandLogoDataUri' => $brandLogoDataUri,
+                'printedAt' => now(),
+                'printedBy' => $user,
+            ])->setPaper('a4', $paperOrientation);
+
+            $prefix = match (true) {
+                $canViewPayroll && $canViewLogs => 'laporan-absensi-payroll',
+                $canViewPayroll => 'laporan-denda-payroll',
+                default => 'laporan-log-harian',
+            };
+
+            $filename = sprintf(
+                '%s-%s-sd-%s.pdf',
+                $prefix,
+                $startDate->format('Ymd'),
+                $endDate->format('Ymd')
+            );
+
+            return $pdf->download($filename);
+        } catch (Throwable $exception) {
+            Log::error('attendance_report.export_pdf_failed', [
+                'user_id' => $user?->id,
+                'role' => $user?->role?->value,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return redirect()
+                ->route('admin.reports.index', $request->query())
+                ->with('error', 'Export PDF gagal diproses oleh server. Silakan coba lagi atau periksa log server.');
         }
-        $selectedEmployee = $userId !== null ? User::query()->find($userId) : null;
+    }
 
-        $brandLogoPath = public_path('images/logo-gayuh.png');
-        $brandLogoDataUri = is_file($brandLogoPath) && is_readable($brandLogoPath)
-            ? 'data:image/png;base64,'.base64_encode((string) file_get_contents($brandLogoPath))
-            : null;
+    /**
+     * Prefer baseline JPEG logo for DomPDF because CPDF embeds JPEG natively without requiring PHP's GD extension.
+     */
+    private function resolvePdfBrandLogoDataUri(): ?string
+    {
+        $jpegPath = public_path('images/logo-gayuh-pdf.jpg');
+        if (is_file($jpegPath) && is_readable($jpegPath)) {
+            $bytes = file_get_contents($jpegPath);
+            if ($bytes !== false && $bytes !== '') {
+                return 'data:image/jpeg;base64,'.base64_encode($bytes);
+            }
+        }
 
-        $pdf = Pdf::loadView('admin.reports.pdf', [
-            'report' => $report,
-            'divisionFilter' => $division,
-            'selectedEmployee' => $selectedEmployee,
-            'onlyMissingClockOut' => $onlyMissingClockOut,
-            'canViewPayroll' => $canViewPayroll,
-            'canViewLogs' => $canViewLogs,
-            'brandLogoDataUri' => $brandLogoDataUri,
-            'printedAt' => now(),
-            'printedBy' => $user,
-        ])->setPaper('a4', 'landscape');
+        if (extension_loaded('gd')) {
+            $pngPath = public_path('images/logo-gayuh.png');
+            if (is_file($pngPath) && is_readable($pngPath)) {
+                $bytes = file_get_contents($pngPath);
+                if ($bytes !== false && $bytes !== '') {
+                    return 'data:image/png;base64,'.base64_encode($bytes);
+                }
+            }
+        }
 
-        $prefix = match (true) {
-            $canViewPayroll && $canViewLogs => 'laporan-absensi-payroll',
-            $canViewPayroll => 'laporan-payroll',
-            default => 'laporan-log-harian',
-        };
-
-        $filename = sprintf(
-            '%s-%s-sd-%s.pdf',
-            $prefix,
-            $startDate->format('Ymd'),
-            $endDate->format('Ymd')
-        );
-
-        return $pdf->download($filename);
+        return null;
     }
 
     /**
@@ -263,7 +346,7 @@ class ReportController extends Controller
             $startDate = $request->filled('start_date')
                 ? CarbonImmutable::parse((string) $request->query('start_date'), $tz)->startOfDay()
                 : $defaultStart;
-        } catch (\Throwable) {
+        } catch (Throwable) {
             $startDate = $defaultStart;
         }
 
@@ -271,7 +354,7 @@ class ReportController extends Controller
             $endDate = $request->filled('end_date')
                 ? CarbonImmutable::parse((string) $request->query('end_date'), $tz)->endOfDay()
                 : $defaultEnd;
-        } catch (\Throwable) {
+        } catch (Throwable) {
             $endDate = $defaultEnd;
         }
 

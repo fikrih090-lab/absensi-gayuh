@@ -1,17 +1,18 @@
 @php
 $canViewPayroll = $canViewPayroll ?? false;
 $canViewLogs = $canViewLogs ?? false;
+$isFinancePenaltyOnly = $canViewPayroll && ! $canViewLogs;
 $defaultTab = $canViewPayroll && $canViewLogs
     ? (request()->query('tab') === 'detail' ? 'detail' : 'summary')
     : ($canViewPayroll ? 'summary' : 'detail');
 $pageTitle = match (true) {
     $canViewPayroll && $canViewLogs => 'Rekap & Export Laporan',
-    $canViewPayroll => 'Rekapitulasi Payroll',
+    $canViewPayroll => 'Rekapitulasi Denda Payroll',
     default => 'Rekap & Log Kehadiran',
 };
 $sectionHeading = match (true) {
     $canViewPayroll && $canViewLogs => 'Rekapitulasi Kehadiran & Payroll',
-    $canViewPayroll => 'Rekapitulasi Payroll Karyawan',
+    $canViewPayroll => 'Rekapitulasi Denda & Keterlambatan Payroll',
     default => 'Rekapitulasi Log Kehadiran Harian',
 };
 @endphp
@@ -109,14 +110,26 @@ $sectionHeading = match (true) {
                         <span>Clear All Data</span>
                     </button>
                     @endif
+                    @php
+                    $exportQuery = array_filter([
+                        'start_date' => $filters['start_date'] ?? null,
+                        'end_date' => $filters['end_date'] ?? null,
+                        'division' => ($filters['division'] ?? '') !== '' ? $filters['division'] : null,
+                        'user_id' => ($filters['user_id'] ?? '') !== '' ? $filters['user_id'] : null,
+                        'condition' => (! $isFinancePenaltyOnly && ($filters['condition'] ?? 'all') !== 'all') ? $filters['condition'] : null,
+                    ], static fn (mixed $v): bool => $v !== null && $v !== '');
+                    @endphp
                     <a
-                        href="{{ route('admin.reports.export.excel', request()->query()) }}"
+                        href="{{ route('admin.reports.export.excel', $exportQuery) }}"
+                        download
                         class="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-success hover:opacity-90 px-4 py-2.5 text-xs font-bold text-white transition">
                         <x-nav-icon name="file-text" class="h-4 w-4" aria-hidden="true" />
                         <span>{{ $canViewPayroll && ! $canViewLogs ? 'Export Excel Payroll (.xlsx)' : 'Export Excel (.xlsx)' }}</span>
                     </a>
                     <a
-                        href="{{ route('admin.reports.export.pdf', request()->query()) }}"
+                        href="{{ route('admin.reports.export.pdf', $exportQuery) }}"
+                        target="_blank"
+                        rel="noopener"
                         class="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2.5 text-xs font-bold text-white transition">
                         <x-nav-icon name="file-text" class="h-4 w-4" aria-hidden="true" />
                         <span>{{ $canViewPayroll && ! $canViewLogs ? 'Export PDF Payroll' : 'Export PDF Siap Cetak' }}</span>
@@ -125,15 +138,15 @@ $sectionHeading = match (true) {
             </div>
 
             <form method="GET" action="{{ route('admin.reports.index') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 pt-2 border-t border-border">
-                <div class="lg:col-span-2">
+                <div class="{{ $isFinancePenaltyOnly ? 'lg:col-span-2' : 'lg:col-span-2' }}">
                     <label for="rep-start" class="block text-xs font-bold text-ink-muted mb-1">Dari Tanggal</label>
                     <input id="rep-start" type="date" name="start_date" value="{{ $filters['start_date'] }}" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs font-semibold">
                 </div>
-                <div class="lg:col-span-2">
+                <div class="{{ $isFinancePenaltyOnly ? 'lg:col-span-2' : 'lg:col-span-2' }}">
                     <label for="rep-end" class="block text-xs font-bold text-ink-muted mb-1">Sampai Tanggal</label>
                     <input id="rep-end" type="date" name="end_date" value="{{ $filters['end_date'] }}" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs font-semibold">
                 </div>
-                <div class="lg:col-span-2">
+                <div class="{{ $isFinancePenaltyOnly ? 'lg:col-span-3' : 'lg:col-span-2' }}">
                     <label for="rep-div" class="block text-xs font-bold text-ink-muted mb-1">Divisi</label>
                     <select id="rep-div" name="division" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs font-semibold">
                         <option value="">Semua Divisi</option>
@@ -142,7 +155,7 @@ $sectionHeading = match (true) {
                         @endforeach
                     </select>
                 </div>
-                <div class="lg:col-span-2">
+                <div class="{{ $isFinancePenaltyOnly ? 'lg:col-span-3' : 'lg:col-span-2' }}">
                     <label for="rep-emp" class="block text-xs font-bold text-ink-muted mb-1">Karyawan</label>
                     <select id="rep-emp" name="user_id" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs font-semibold">
                         <option value="">Semua Karyawan</option>
@@ -153,6 +166,7 @@ $sectionHeading = match (true) {
                         @endforeach
                     </select>
                 </div>
+                @if (! $isFinancePenaltyOnly)
                 <div class="lg:col-span-2">
                     <label for="rep-cond" class="block text-xs font-bold text-ink-muted mb-1">Kondisi Pulang</label>
                     <select id="rep-cond" name="condition" class="w-full min-h-[44px] rounded-xl bg-surface-muted border border-border px-3 py-2 text-xs font-semibold">
@@ -160,6 +174,7 @@ $sectionHeading = match (true) {
                         <option value="missing_clock_out" @selected($filters['condition']==='missing_clock_out' )>Tidak Absen Pulang</option>
                     </select>
                 </div>
+                @endif
                 <div class="sm:col-span-2 lg:col-span-2 flex items-end">
                     <button type="submit" class="w-full min-h-[44px] rounded-xl bg-accent hover:bg-accent-hover px-4 py-2 text-xs font-bold text-primary-dark transition cursor-pointer">
                         Tampilkan
@@ -168,6 +183,22 @@ $sectionHeading = match (true) {
             </form>
         </div>
 
+        @if ($isFinancePenaltyOnly)
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+            <div class="rounded-2xl bg-surface p-4 border border-border">
+                <p class="text-xs font-semibold text-ink-muted">Karyawan</p>
+                <p class="mt-1 text-xl font-bold text-primary-dark tabular-nums">{{ $report['totals']['employees'] }}</p>
+            </div>
+            <div class="rounded-2xl bg-surface p-4 border border-border">
+                <p class="text-xs font-semibold text-ink-muted">Total Keterlambatan</p>
+                <p class="mt-1 text-xl font-bold text-warning tabular-nums">{{ $report['totals']['late'] }}x <span class="text-xs font-medium text-ink-muted">({{ $report['totals']['late_minutes'] }} mnt)</span></p>
+            </div>
+            <div class="rounded-2xl bg-surface p-4 border border-border">
+                <p class="text-xs font-semibold text-ink-muted">Total Denda (Rp)</p>
+                <p class="mt-1 text-xl font-bold text-danger tabular-nums">{{ $report['totals']['formatted_penalty'] }}</p>
+            </div>
+        </div>
+        @else
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
             <div class="rounded-2xl bg-surface p-4 border border-border">
                 <p class="text-xs font-semibold text-ink-muted">Karyawan</p>
@@ -205,6 +236,7 @@ $sectionHeading = match (true) {
                 <p class="mt-1 text-xl font-bold text-warning tabular-nums">{{ $report['totals']['flagged'] }}</p>
             </div>
         </div>
+        @endif
 
         <div class="rounded-2xl bg-surface border border-border overflow-hidden">
             <div class="px-5 py-4 border-b border-border flex items-center justify-between gap-3">
@@ -232,6 +264,41 @@ $sectionHeading = match (true) {
 
             @if ($canViewPayroll)
             <div x-show="tab === 'summary'" class="overflow-x-auto">
+                @if ($isFinancePenaltyOnly)
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-surface-muted text-xs font-semibold text-ink-muted">
+                        <tr>
+                            <th class="px-4 py-3.5 font-bold">Karyawan</th>
+                            <th class="px-4 py-3.5 font-bold">Divisi</th>
+                            <th class="px-4 py-3.5 font-bold text-center">Jumlah Telat</th>
+                            <th class="px-4 py-3.5 font-bold text-center">Total Menit Telat</th>
+                            <th class="px-4 py-3.5 font-bold text-right">Total Denda (Rp)</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-border tabular-nums">
+                        @forelse ($report['summary_rows'] as $row)
+                        <tr class="hover:bg-surface-subtle transition">
+                            <td class="px-4 py-3.5">
+                                <p class="font-bold text-primary-dark">{{ $row['name'] }}</p>
+                                <p class="text-xs text-ink-muted">{{ $row['employee_code'] }}</p>
+                            </td>
+                            <td class="px-4 py-3.5 font-medium text-ink-muted">{{ $row['division'] }}</td>
+                            <td class="px-4 py-3.5 text-center font-bold {{ $row['late'] > 0 ? 'text-warning' : 'text-ink-muted' }}">{{ $row['late'] }}x</td>
+                            <td class="px-4 py-3.5 text-center text-ink-muted">{{ $row['total_late_minutes'] }} mnt</td>
+                            <td class="px-4 py-3.5 text-right font-bold whitespace-nowrap {{ $row['total_penalty_amount'] > 0 ? 'text-danger' : 'text-ink-muted' }}">
+                                {{ $row['formatted_penalty'] }}
+                            </td>
+                        </tr>
+                        @empty
+                        <tr>
+                            <td colspan="5" class="px-4 py-8 text-center text-sm text-ink-muted">
+                                Tidak ada data karyawan pada filter ini. Perluas rentang tanggal atau ubah filter divisi.
+                            </td>
+                        </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+                @else
                 <table class="w-full text-left text-xs">
                     <thead class="bg-surface-muted text-xs font-semibold text-ink-muted">
                         <tr>
@@ -301,6 +368,7 @@ $sectionHeading = match (true) {
                         @endforelse
                     </tbody>
                 </table>
+                @endif
             </div>
             @endif
 

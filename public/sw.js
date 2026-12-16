@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'absensi-gayuhnet-v5';
+const CACHE_VERSION = 'absensi-gayuhnet-v6';
 const OFFLINE_URL = '/offline.html';
 
 const PRECACHE_ASSETS = [
@@ -57,7 +57,12 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    if (url.pathname.startsWith('/media/') || url.pathname === '/logout') {
+    // Never intercept private media, logout, or file export downloads (Excel/PDF).
+    if (
+        url.pathname.startsWith('/media/') ||
+        url.pathname === '/logout' ||
+        url.pathname.includes('/export/')
+    ) {
         return;
     }
 

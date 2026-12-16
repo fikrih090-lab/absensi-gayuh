@@ -155,8 +155,8 @@
         @if ($user->isAdminFinance())
         <div class="rounded-2xl bg-surface p-4 sm:p-5 border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-                <p class="text-sm font-bold text-primary-dark">Akses Rekapitulasi Payroll</p>
-                <p class="text-xs text-ink-muted mt-0.5">Lihat ringkasan kehadiran, jam kerja, denda, dan ekspor laporan khusus payroll seluruh karyawan.</p>
+                <p class="text-sm font-bold text-primary-dark">Akses Rekapitulasi Denda Payroll</p>
+                <p class="text-xs text-ink-muted mt-0.5">Lihat ringkasan jumlah keterlambatan dan total denda karyawan serta ekspor laporan PDF/Excel khusus payroll.</p>
             </div>
             <a
                 href="{{ route('admin.reports.index') }}"
