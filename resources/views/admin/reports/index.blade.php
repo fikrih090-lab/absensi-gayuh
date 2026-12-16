@@ -1,7 +1,25 @@
-<x-layouts.app title="Rekap & Export Laporan">
+@php
+$canViewPayroll = $canViewPayroll ?? false;
+$canViewLogs = $canViewLogs ?? false;
+$defaultTab = $canViewPayroll && $canViewLogs
+    ? (request()->query('tab') === 'detail' ? 'detail' : 'summary')
+    : ($canViewPayroll ? 'summary' : 'detail');
+$pageTitle = match (true) {
+    $canViewPayroll && $canViewLogs => 'Rekap & Export Laporan',
+    $canViewPayroll => 'Rekapitulasi Payroll',
+    default => 'Rekap & Log Kehadiran',
+};
+$sectionHeading = match (true) {
+    $canViewPayroll && $canViewLogs => 'Rekapitulasi Kehadiran & Payroll',
+    $canViewPayroll => 'Rekapitulasi Payroll Karyawan',
+    default => 'Rekapitulasi Log Kehadiran Harian',
+};
+@endphp
+
+<x-layouts.app :title="$pageTitle">
     <div
         x-data="{
-            tab: @js(request()->query('tab') === 'detail' ? 'detail' : 'summary'),
+            tab: @js($defaultTab),
             detailOpen: false,
             detailRow: null,
             createOpen: false,
@@ -63,7 +81,14 @@
         <div class="rounded-2xl bg-surface p-5 border border-border space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                    <h2 class="text-base font-bold text-primary-dark">Rekapitulasi Kehadiran &amp; Payroll</h2>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h2 class="text-base font-bold text-primary-dark">{{ $sectionHeading }}</h2>
+                        @if ($canViewPayroll && ! $canViewLogs)
+                        <span class="inline-flex items-center rounded-full bg-primary-soft px-2.5 py-0.5 text-[11px] font-bold text-primary-dark">
+                            Akses Payroll Saja
+                        </span>
+                        @endif
+                    </div>
                     <p class="text-xs text-ink-muted mt-0.5">
                         Periode {{ $report['start_date']->translatedFormat('d M Y') }} s.d. {{ $report['end_date']->translatedFormat('d M Y') }}
                     </p>
@@ -88,13 +113,13 @@
                         href="{{ route('admin.reports.export.excel', request()->query()) }}"
                         class="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-success hover:opacity-90 px-4 py-2.5 text-xs font-bold text-white transition">
                         <x-nav-icon name="file-text" class="h-4 w-4" aria-hidden="true" />
-                        <span>Export Excel (.xlsx)</span>
+                        <span>{{ $canViewPayroll && ! $canViewLogs ? 'Export Excel Payroll (.xlsx)' : 'Export Excel (.xlsx)' }}</span>
                     </a>
                     <a
                         href="{{ route('admin.reports.export.pdf', request()->query()) }}"
                         class="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2.5 text-xs font-bold text-white transition">
                         <x-nav-icon name="file-text" class="h-4 w-4" aria-hidden="true" />
-                        <span>Export PDF Siap Cetak</span>
+                        <span>{{ $canViewPayroll && ! $canViewLogs ? 'Export PDF Payroll' : 'Export PDF Siap Cetak' }}</span>
                     </a>
                 </div>
             </div>
@@ -184,6 +209,7 @@
         <div class="rounded-2xl bg-surface border border-border overflow-hidden">
             <div class="px-5 py-4 border-b border-border flex items-center justify-between gap-3">
                 <div class="inline-flex rounded-xl bg-surface-muted p-1 text-xs font-bold gap-1">
+                    @if ($canViewPayroll)
                     <button
                         type="button"
                         @click="tab = 'summary'"
@@ -191,6 +217,8 @@
                         class="min-h-[44px] rounded-lg px-3.5 py-2 transition cursor-pointer">
                         Rekap Payroll ({{ $report['summary_rows']->count() }})
                     </button>
+                    @endif
+                    @if ($canViewLogs)
                     <button
                         type="button"
                         @click="tab = 'detail'"
@@ -198,9 +226,11 @@
                         class="min-h-[44px] rounded-lg px-3.5 py-2 transition cursor-pointer">
                         Log Harian ({{ $detailRows->total() }})
                     </button>
+                    @endif
                 </div>
             </div>
 
+            @if ($canViewPayroll)
             <div x-show="tab === 'summary'" class="overflow-x-auto">
                 <table class="w-full text-left text-xs">
                     <thead class="bg-surface-muted text-xs font-semibold text-ink-muted">
@@ -272,8 +302,10 @@
                     </tbody>
                 </table>
             </div>
+            @endif
 
-            <div x-show="tab === 'detail'" x-cloak>
+            @if ($canViewLogs)
+            <div x-show="tab === 'detail'" @if ($canViewPayroll) x-cloak @endif>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left text-xs">
                         <thead class="bg-surface-muted text-xs font-semibold text-ink-muted">
@@ -499,8 +531,11 @@
                 </div>
                 @endif
             </div>
+            @endif
         </div>
 
+        @if ($canViewLogs)
         @include('admin.reports.partials.crud-modals')
+        @endif
     </div>
 </x-layouts.app>

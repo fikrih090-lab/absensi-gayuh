@@ -359,18 +359,26 @@ class FlexibleClockOutAndMidnightCheckTest extends TestCase
             ->assertOk()
             ->assertSee('Budi Lupa Pulang')
             ->assertSee('Tidak Absen Pulang')
+            ->assertViewHas('report', fn (array $report): bool => $report['summary_rows']->isEmpty()
+                && $report['totals']['missing_clock_out'] === 1)
+            ->assertViewHas('detailRows', function ($detailRows) use ($missingUser, $normalUser): bool {
+                $ids = $detailRows->pluck('user_id')->all();
+
+                return in_array($missingUser->id, $ids, true)
+                    && ! in_array($normalUser->id, $ids, true);
+            });
+
+        // Full-access Admin receives both filtered Payroll summary rows and daily detail rows
+        $admin = User::factory()->admin()->create(['default_office_id' => $office->id]);
+        $this->actingAs($admin)
+            ->get(route('admin.reports.index', $reportFilters))
+            ->assertOk()
             ->assertViewHas('report', function (array $report) use ($missingUser, $normalUser): bool {
                 $ids = $report['summary_rows']->pluck('user_id')->all();
 
                 return in_array($missingUser->id, $ids, true)
                     && ! in_array($normalUser->id, $ids, true)
                     && $report['totals']['missing_clock_out'] === 1;
-            })
-            ->assertViewHas('detailRows', function ($detailRows) use ($missingUser, $normalUser): bool {
-                $ids = $detailRows->pluck('user_id')->all();
-
-                return in_array($missingUser->id, $ids, true)
-                    && ! in_array($normalUser->id, $ids, true);
             });
 
         // Verify Excel sheet mapping contains "Tidak Absen Pulang"

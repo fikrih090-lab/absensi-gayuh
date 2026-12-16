@@ -12,11 +12,13 @@ class AttendanceReportExport implements Export, WithMultipleSheets
 {
     /**
      * @param  Collection<int, array<string, mixed>>  $summaryRows
-     * @param  Builder<Attendance>  $detailQuery
+     * @param  Builder<Attendance>|null  $detailQuery
      */
     public function __construct(
         private readonly Collection $summaryRows,
-        private readonly Builder $detailQuery,
+        private readonly ?Builder $detailQuery = null,
+        private readonly bool $includePayrollSummary = true,
+        private readonly bool $includeDailyDetails = true,
     ) {}
 
     /**
@@ -24,9 +26,16 @@ class AttendanceReportExport implements Export, WithMultipleSheets
      */
     public function sheets(): array
     {
-        return [
-            new AttendancePayrollSummarySheet($this->summaryRows),
-            new AttendanceDailyDetailSheet($this->detailQuery),
-        ];
+        $sheets = [];
+
+        if ($this->includePayrollSummary) {
+            $sheets[] = new AttendancePayrollSummarySheet($this->summaryRows);
+        }
+
+        if ($this->includeDailyDetails && $this->detailQuery !== null) {
+            $sheets[] = new AttendanceDailyDetailSheet($this->detailQuery);
+        }
+
+        return $sheets;
     }
 }

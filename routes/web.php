@@ -73,7 +73,7 @@ Route::middleware(['auth', 'active'])->group(function (): void {
     Route::get('/media/lampiran/{leaveRequest}', [MediaController::class, 'leaveAttachment'])
         ->name('media.leave');
 
-    Route::middleware('role:employee,intern')->group(function (): void {
+    Route::middleware('role:employee,intern,admin_finance')->group(function (): void {
         Route::get('/cuti', [EmployeeLeaveRequestController::class, 'index'])->name('employee.leaves.index');
         Route::post('/cuti', [EmployeeLeaveRequestController::class, 'store'])
             ->middleware('throttle:10,1')
@@ -154,19 +154,12 @@ Route::middleware(['auth', 'active'])->group(function (): void {
             Route::post('/denda/{attendancePenalty}/potong-cuti', [AdminPenaltyController::class, 'applyLeaveDeduction'])->name('penalties.deduct-leave');
             Route::post('/denda/{attendancePenalty}/waive', [AdminPenaltyController::class, 'waive'])->name('penalties.waive');
 
-            Route::get('/laporan', [AdminReportController::class, 'index'])->name('reports.index');
             Route::post('/laporan/records', [AdminReportController::class, 'store'])->name('reports.records.store');
             Route::put('/laporan/records/{attendance}', [AdminReportController::class, 'update'])->name('reports.records.update');
             Route::delete('/laporan/records/{attendance}', [AdminReportController::class, 'destroy'])->name('reports.records.destroy');
             Route::delete('/laporan/clear-all', [AdminReportController::class, 'clearAll'])
                 ->middleware('throttle:10,1')
                 ->name('reports.clear-all');
-            Route::get('/laporan/export/excel', [AdminReportController::class, 'exportExcel'])
-                ->middleware('throttle:10,1')
-                ->name('reports.export.excel');
-            Route::get('/laporan/export/pdf', [AdminReportController::class, 'exportPdf'])
-                ->middleware('throttle:10,1')
-                ->name('reports.export.pdf');
 
             Route::get('/telegram', [AdminTelegramSettingController::class, 'index'])->name('telegram.index');
             Route::post('/telegram', [AdminTelegramSettingController::class, 'store'])->name('telegram.store');
@@ -175,5 +168,18 @@ Route::middleware(['auth', 'active'])->group(function (): void {
                 ->middleware('throttle:15,1')
                 ->name('telegram.test');
             Route::delete('/telegram/{telegramGroup}', [AdminTelegramSettingController::class, 'destroy'])->name('telegram.destroy');
+        });
+
+    Route::prefix('admin')
+        ->name('admin.')
+        ->middleware('role:admin,hrd,admin_finance')
+        ->group(function (): void {
+            Route::get('/laporan', [AdminReportController::class, 'index'])->name('reports.index');
+            Route::get('/laporan/export/excel', [AdminReportController::class, 'exportExcel'])
+                ->middleware('throttle:10,1')
+                ->name('reports.export.excel');
+            Route::get('/laporan/export/pdf', [AdminReportController::class, 'exportPdf'])
+                ->middleware('throttle:10,1')
+                ->name('reports.export.pdf');
         });
 });

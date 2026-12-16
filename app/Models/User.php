@@ -152,6 +152,11 @@ class User extends Authenticatable
         return $this->role === UserRole::Hrd;
     }
 
+    public function isAdminFinance(): bool
+    {
+        return $this->role === UserRole::AdminFinance;
+    }
+
     public function isEmployee(): bool
     {
         return $this->role === UserRole::Employee;
@@ -164,12 +169,27 @@ class User extends Authenticatable
 
     public function isStaffPortal(): bool
     {
-        return in_array($this->role, [UserRole::Employee, UserRole::Intern], true);
+        return in_array($this->role, [UserRole::Employee, UserRole::Intern, UserRole::AdminFinance], true);
     }
 
     public function isManagement(): bool
     {
         return $this->role?->isManagement() ?? false;
+    }
+
+    public function canViewPayrollSummary(): bool
+    {
+        return $this->role?->canViewPayrollSummary() ?? false;
+    }
+
+    public function canViewAttendanceLogs(): bool
+    {
+        return $this->role?->canViewAttendanceLogs() ?? false;
+    }
+
+    public function canAccessReports(): bool
+    {
+        return $this->role?->canAccessReports() ?? false;
     }
 
     public function canManageAttendanceReports(): bool
@@ -267,7 +287,7 @@ class User extends Authenticatable
      */
     public function scopeEmployees(Builder $query): Builder
     {
-        return $query->whereIn('role', [UserRole::Employee, UserRole::Intern]);
+        return $query->whereIn('role', [UserRole::Employee, UserRole::Intern, UserRole::AdminFinance]);
     }
 
     /**
@@ -276,7 +296,7 @@ class User extends Authenticatable
      */
     public function scopeAttendanceTracked(Builder $query): Builder
     {
-        return $query->whereIn('role', [UserRole::Employee, UserRole::Intern, UserRole::Hrd]);
+        return $query->whereIn('role', [UserRole::Employee, UserRole::Intern, UserRole::AdminFinance, UserRole::Hrd]);
     }
 
     /**
@@ -285,6 +305,6 @@ class User extends Authenticatable
      */
     public function scopeLeaveQuotaEligible(Builder $query): Builder
     {
-        return $query->where('role', UserRole::Employee);
+        return $query->whereIn('role', [UserRole::Employee, UserRole::AdminFinance]);
     }
 }

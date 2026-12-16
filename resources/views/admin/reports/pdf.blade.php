@@ -1,9 +1,23 @@
+@php
+$canViewPayroll = $canViewPayroll ?? true;
+$canViewLogs = $canViewLogs ?? true;
+$pdfDocTitle = match (true) {
+    $canViewPayroll && $canViewLogs => 'Laporan Rekap Absensi & Payroll',
+    $canViewPayroll => 'Laporan Rekapitulasi Payroll',
+    default => 'Laporan Log Kehadiran Harian',
+};
+$pdfBrandHeading = match (true) {
+    $canViewPayroll && $canViewLogs => 'LAPORAN KEHADIRAN & PAYROLL',
+    $canViewPayroll => 'LAPORAN REKAPITULASI PAYROLL',
+    default => 'LAPORAN LOG KEHADIRAN HARIAN',
+};
+@endphp
 <!DOCTYPE html>
 <html lang="id">
 
 <head>
     <meta charset="utf-8">
-    <title>Laporan Rekap Absensi &amp; Payroll</title>
+    <title>{{ $pdfDocTitle }}</title>
     <style>
         @page {
             margin: 18px 22px;
@@ -27,11 +41,23 @@
             border-collapse: collapse;
         }
 
+        .brand-logo-cell {
+            width: 58px;
+            vertical-align: middle;
+            padding-right: 10px;
+        }
+
+        .brand-logo {
+            height: 40px;
+            width: auto;
+            display: block;
+        }
+
         .brand {
-            font-size: 16px;
+            font-size: 15px;
             font-weight: bold;
             color: #2D3652;
-            letter-spacing: 0.5px;
+            letter-spacing: 0.4px;
         }
 
         .brand span {
@@ -155,8 +181,13 @@
     <div class="header">
         <table class="header-table">
             <tr>
-                <td>
-                    <div class="brand">ABSENSI<span>.</span> LAPORAN KEHADIRAN &amp; PAYROLL</div>
+                @if (! empty($brandLogoDataUri))
+                <td class="brand-logo-cell">
+                    <img src="{{ $brandLogoDataUri }}" alt="Logo GayuhNet" class="brand-logo">
+                </td>
+                @endif
+                <td style="vertical-align: middle;">
+                    <div class="brand">GAYUHNET <span>|</span> {{ $pdfBrandHeading }}</div>
                     <div class="subtitle">
                         Periode: <strong>{{ $report['start_date']->translatedFormat('d F Y') }}</strong> s.d. <strong>{{ $report['end_date']->translatedFormat('d F Y') }}</strong>
                         @if ($divisionFilter)
@@ -170,9 +201,9 @@
                         @endif
                     </div>
                 </td>
-                <td class="meta">
+                <td class="meta" style="vertical-align: middle;">
                     Dicetak: {{ $printedAt->format('d/m/Y H:i') }} WIB<br>
-                    Oleh: {{ $printedBy?->name ?? 'HRD / Admin' }}
+                    Oleh: {{ $printedBy?->name ?? 'Admin' }}
                 </td>
             </tr>
         </table>
@@ -215,7 +246,8 @@
         </tr>
     </table>
 
-    <h2>1. Rekapitulasi Payroll per Karyawan</h2>
+    @if ($canViewPayroll)
+    <h2>{{ $canViewLogs ? '1. ' : '' }}Rekapitulasi Payroll per Karyawan</h2>
     <table class="data">
         <thead>
             <tr>
@@ -266,8 +298,10 @@
             @endforelse
         </tbody>
     </table>
+    @endif
 
-    <h2>2. Detail Log Kehadiran Harian</h2>
+    @if ($canViewLogs)
+    <h2>{{ $canViewPayroll ? '2. ' : '' }}Detail Log Kehadiran Harian</h2>
     <table class="data">
         <thead>
             <tr>
@@ -372,18 +406,19 @@
             @endforelse
         </tbody>
     </table>
+    @endif
 
     <table class="sig-table">
         <tr>
             <td>
-                Dibuat Oleh,<br><strong>Human Resources (HRD)</strong>
+                Dibuat Oleh,<br><strong>{{ $canViewPayroll && ! $canViewLogs ? 'Admin Finance' : 'Human Resources (HRD)' }}</strong>
                 <div class="sig-space"></div>
                 <div class="sig-line"></div>
-                {{ $printedBy?->name ?? 'HRD' }}
+                {{ $printedBy?->name ?? 'Admin' }}
             </td>
             <td></td>
             <td>
-                Disetujui Oleh,<br><strong>Finance / Payroll Manager</strong>
+                Disetujui Oleh,<br><strong>{{ $canViewPayroll ? 'Finance / Payroll Manager' : 'Manajemen / Admin' }}</strong>
                 <div class="sig-space"></div>
                 <div class="sig-line"></div>
                 ( _________________________ )

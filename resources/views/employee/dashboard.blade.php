@@ -13,7 +13,7 @@
                         <span class="inline-flex items-center rounded-lg bg-white/15 px-3 py-1 text-xs font-semibold text-white">
                             {{ $user->employee_code }} &middot; {{ $user->division }}
                         </span>
-                        @if ($user->isIntern())
+                        @if ($user->isIntern() || $user->isAdminFinance())
                         <span class="inline-flex items-center rounded-lg bg-white/20 px-3 py-1 text-xs font-bold text-white">
                             {{ $user->role->label() }}
                         </span>
@@ -151,6 +151,21 @@
                 </div>
             </div>
         </div>
+
+        @if ($user->isAdminFinance())
+        <div class="rounded-2xl bg-surface p-4 sm:p-5 border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+                <p class="text-sm font-bold text-primary-dark">Akses Rekapitulasi Payroll</p>
+                <p class="text-xs text-ink-muted mt-0.5">Lihat ringkasan kehadiran, jam kerja, denda, dan ekspor laporan khusus payroll seluruh karyawan.</p>
+            </div>
+            <a
+                href="{{ route('admin.reports.index') }}"
+                class="inline-flex items-center justify-center gap-2 min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2.5 text-xs font-bold text-white transition shrink-0">
+                <x-nav-icon name="file-text" class="h-4 w-4" aria-hidden="true" />
+                <span>Buka Rekap Payroll</span>
+            </a>
+        </div>
+        @endif
 
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <a href="{{ route('employee.attendance.history') }}" class="rounded-2xl bg-surface p-4 border border-border hover:border-primary transition block">

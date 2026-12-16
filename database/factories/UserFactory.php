@@ -55,6 +55,15 @@ class UserFactory extends Factory
         ]);
     }
 
+    public function adminFinance(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'employee_code' => 'FIN-'.strtoupper(fake()->unique()->bothify('###??')),
+            'role' => UserRole::AdminFinance,
+            'division' => 'Finance',
+        ]);
+    }
+
     public function intern(): static
     {
         return $this->state(fn (array $attributes): array => [

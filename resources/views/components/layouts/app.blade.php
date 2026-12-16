@@ -4,6 +4,7 @@
 $user = auth()->user();
 $isManagement = $user?->isManagement() ?? false;
 $isHrd = $user?->isHrd() ?? false;
+$isAdminFinance = $user?->isAdminFinance() ?? false;
 $isIntern = $user?->isIntern() ?? false;
 $canRequestCuti = $user?->canRequestAnnualLeave() ?? false;
 $serverTimestampMs = now()->timestamp * 1000;
@@ -46,6 +47,10 @@ $navItems = [
 ['label' => $canRequestCuti ? 'Cuti & Izin' : 'Izin & Sakit', 'route' => 'employee.leaves.index', 'active' => 'employee.leaves.*', 'icon' => 'calendar-plus'],
 ['label' => 'Riwayat Denda', 'route' => 'employee.penalties.index', 'active' => 'employee.penalties.*', 'icon' => 'banknote'],
 ];
+
+if ($isAdminFinance) {
+$navItems[] = ['label' => 'Rekap Payroll', 'route' => 'admin.reports.index', 'active' => 'admin.reports.*', 'icon' => 'file-text'];
+}
 }
 @endphp
 
@@ -88,7 +93,7 @@ $navItems = [
                             ABSENSI<span class="text-accent-strong">.</span>
                         </span>
                         <span class="block text-[11px] font-semibold text-ink-muted mt-0.5">
-                            {{ $isManagement ? 'HRD & Admin' : ($isIntern ? 'Portal Magang/PKL' : 'Portal Karyawan') }}
+                            {{ $isManagement ? 'HRD & Admin' : ($isAdminFinance ? 'Portal Admin Finance' : ($isIntern ? 'Portal Magang/PKL' : 'Portal Karyawan')) }}
                         </span>
                     </div>
                 </a>
@@ -348,9 +353,15 @@ $navItems = [
                                 <a href="{{ route('employee.attendance.index') }}" @click="notifOpen = false" class="text-primary-dark hover:text-accent-strong py-1">
                                     Halaman Absensi
                                 </a>
+                                @if ($isAdminFinance)
+                                <a href="{{ route('admin.reports.index') }}" @click="notifOpen = false" class="text-primary-dark hover:text-accent-strong py-1">
+                                    Rekap Payroll
+                                </a>
+                                @else
                                 <a href="{{ route('employee.attendance.history') }}" @click="notifOpen = false" class="text-primary-dark hover:text-accent-strong py-1">
                                     Riwayat Saya
                                 </a>
+                                @endif
                                 @endif
                             </div>
                         </div>
@@ -482,6 +493,50 @@ $navItems = [
                 <span>Master</span>
             </button>
         </div>
+        @elseif ($isAdminFinance)
+        <div class="grid grid-cols-5 gap-1">
+            @php
+            $mobileFinanceTabs = [
+            ['label' => 'Beranda', 'route' => 'employee.dashboard', 'active' => 'employee.dashboard', 'icon' => 'dashboard'],
+            ['label' => 'Absensi', 'route' => 'employee.attendance.index', 'active' => 'employee.attendance.index', 'icon' => 'camera'],
+            ['label' => 'Payroll', 'route' => 'admin.reports.index', 'active' => 'admin.reports.*', 'icon' => 'file-text'],
+            ['label' => 'Riwayat', 'route' => 'employee.attendance.history', 'active' => 'employee.attendance.history', 'icon' => 'history'],
+            ];
+            @endphp
+
+            @foreach ($mobileFinanceTabs as $tab)
+            @php
+            $active = request()->routeIs($tab['active']);
+            $isAttendanceAction = $tab['route'] === 'employee.attendance.index';
+            @endphp
+            <a
+                href="{{ route($tab['route']) }}"
+                @if ($active) aria-current="page" @endif
+                @class([ 'flex flex-col items-center justify-center rounded-xl px-1 py-1.5 min-h-[54px] text-[10px] leading-tight text-center font-semibold transition active:scale-[0.98]' , 'bg-primary text-white'=> $isAttendanceAction && $active,
+                'bg-accent-soft text-primary-dark' => ! $isAttendanceAction && $active,
+                'text-primary-dark hover:bg-primary-soft' => $isAttendanceAction && ! $active,
+                'text-ink-muted hover:text-primary-dark' => ! $isAttendanceAction && ! $active,
+                ])
+                >
+                <x-nav-icon :name="$tab['icon']" @class([ 'h-5 w-5 mb-0.5 shrink-0' , 'text-accent'=> $isAttendanceAction && $active,
+                    'text-accent-strong' => ! $isAttendanceAction && $active,
+                    ]) aria-hidden="true" />
+                    <span class="line-clamp-2">{{ $tab['label'] }}</span>
+            </a>
+            @endforeach
+
+            <button
+                type="button"
+                @click="mobileDrawerOpen = true"
+                class="flex flex-col items-center justify-center rounded-xl px-1 py-1.5 min-h-[54px] text-[10px] leading-tight text-center font-semibold text-ink-muted hover:text-primary-dark transition active:scale-[0.98] cursor-pointer">
+                <svg class="h-5 w-5 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="1" />
+                    <circle cx="19" cy="12" r="1" />
+                    <circle cx="5" cy="12" r="1" />
+                </svg>
+                <span>Lainnya</span>
+            </button>
+        </div>
         @else
         <div class="grid grid-cols-5 gap-1">
             @foreach ($navItems as $tab)
@@ -508,7 +563,7 @@ $navItems = [
         @endif
     </nav>
 
-    @if ($isManagement)
+    @if ($isManagement || $isAdminFinance)
     <div
         x-show="mobileDrawerOpen"
         x-cloak
@@ -520,11 +575,11 @@ $navItems = [
         <div class="w-full rounded-t-3xl bg-surface p-5 pb-8 shadow-float border-t border-border">
             <div class="mx-auto mb-4 h-1.5 w-12 rounded-full bg-border-strong" aria-hidden="true"></div>
             <div class="flex items-center justify-between mb-4">
-                <h2 id="mobile-master-title" class="text-base font-bold text-primary-dark">Menu Master Data</h2>
+                <h2 id="mobile-master-title" class="text-base font-bold text-primary-dark">{{ $isManagement ? 'Menu Master Data' : 'Menu Lainnya' }}</h2>
                 <button
                     type="button"
                     @click="mobileDrawerOpen = false"
-                    aria-label="Tutup menu master data"
+                    aria-label="Tutup menu"
                     class="flex h-11 w-11 items-center justify-center rounded-xl text-ink-muted hover:bg-surface-muted cursor-pointer">
                     <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                         <path d="M18 6 6 18M6 6l12 12" />
@@ -533,6 +588,7 @@ $navItems = [
             </div>
 
             <div class="space-y-2">
+                @if ($isManagement)
                 @if ($isHrd)
                 <a href="{{ route('admin.attendance.self') }}" class="flex items-center gap-3 rounded-xl bg-accent px-4 py-3 min-h-[48px] text-sm font-bold text-primary-dark">
                     <x-nav-icon name="camera" class="h-5 w-5 text-primary-dark" aria-hidden="true" />
@@ -563,6 +619,20 @@ $navItems = [
                     <x-nav-icon name="send" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
                     <span>Notifikasi Telegram Divisi</span>
                 </a>
+                @else
+                <a href="{{ route('admin.reports.index') }}" class="flex items-center gap-3 rounded-xl bg-accent-soft px-4 py-3 min-h-[48px] text-sm font-bold text-primary-dark">
+                    <x-nav-icon name="file-text" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
+                    <span>Rekap Payroll</span>
+                </a>
+                <a href="{{ route('employee.leaves.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
+                    <x-nav-icon name="calendar-plus" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
+                    <span>Cuti &amp; Izin Saya</span>
+                </a>
+                <a href="{{ route('employee.penalties.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
+                    <x-nav-icon name="banknote" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
+                    <span>Riwayat Denda Saya</span>
+                </a>
+                @endif
                 <form method="POST" action="{{ route('logout') }}" class="pt-2">
                     @csrf
                     <button type="submit" class="flex w-full items-center justify-center gap-2 rounded-xl bg-danger-soft px-4 py-3 min-h-[48px] text-sm font-bold text-danger cursor-pointer">

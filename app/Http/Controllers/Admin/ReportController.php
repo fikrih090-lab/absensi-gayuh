@@ -19,6 +19,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\View\View;
 use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -34,13 +35,25 @@ class ReportController extends Controller
 
     public function index(Request $request): View
     {
+        $user = $request->user();
+        $canViewPayroll = $user?->canViewPayrollSummary() ?? false;
+        $canViewLogs = $user?->canViewAttendanceLogs() ?? false;
+        abort_unless($canViewPayroll || $canViewLogs, 403);
+
         [$startDate, $endDate, $division, $userId, $onlyMissingClockOut] = $this->parseFilters($request);
 
         $report = $this->reportService->generate($startDate, $endDate, $division, $userId, includeDetails: false, onlyMissingClockOut: $onlyMissingClockOut);
-        $detailRows = $this->reportService
-            ->detailQuery($startDate, $endDate, $division, $userId, $onlyMissingClockOut)
-            ->paginate(25)
-            ->withQueryString();
+
+        if (! $canViewPayroll) {
+            $report['summary_rows'] = collect();
+        }
+
+        $detailRows = $canViewLogs
+            ? $this->reportService
+                ->detailQuery($startDate, $endDate, $division, $userId, $onlyMissingClockOut)
+                ->paginate(25)
+                ->withQueryString()
+            : new LengthAwarePaginator([], 0, 25);
 
         $divisions = User::query()
             ->attendanceTracked()
@@ -54,14 +67,18 @@ class ReportController extends Controller
             ->orderBy('name')
             ->get(['id', 'employee_code', 'name', 'division', 'default_office_id']);
 
-        $shifts = Shift::query()
-            ->orderBy('start_time')
-            ->orderBy('id')
-            ->get(['id', 'name', 'start_time', 'end_time', 'is_overnight']);
+        $shifts = $canViewLogs
+            ? Shift::query()
+                ->orderBy('start_time')
+                ->orderBy('id')
+                ->get(['id', 'name', 'start_time', 'end_time', 'is_overnight'])
+            : collect();
 
-        $offices = OfficeLocation::query()
-            ->orderBy('name')
-            ->get(['id', 'name']);
+        $offices = $canViewLogs
+            ? OfficeLocation::query()
+                ->orderBy('name')
+                ->get(['id', 'name'])
+            : collect();
 
         return view('admin.reports.index', [
             'report' => $report,
@@ -71,7 +88,9 @@ class ReportController extends Controller
             'shifts' => $shifts,
             'offices' => $offices,
             'statusOptions' => AttendanceStatus::cases(),
-            'canManageReports' => $request->user()?->canManageAttendanceReports() ?? false,
+            'canViewPayroll' => $canViewPayroll,
+            'canViewLogs' => $canViewLogs,
+            'canManageReports' => $user?->canManageAttendanceReports() ?? false,
             'clearConfirmationKeyword' => ClearReportAttendancesRequest::CONFIRMATION_KEYWORD,
             'filters' => [
                 'start_date' => $startDate->toDateString(),
@@ -144,25 +163,46 @@ class ReportController extends Controller
 
     public function exportExcel(Request $request): BinaryFileResponse
     {
+        $user = $request->user();
+        $canViewPayroll = $user?->canViewPayrollSummary() ?? false;
+        $canViewLogs = $user?->canViewAttendanceLogs() ?? false;
+        abort_unless($canViewPayroll || $canViewLogs, 403);
+
         [$startDate, $endDate, $division, $userId, $onlyMissingClockOut] = $this->parseFilters($request);
 
-        $report = $this->reportService->generate($startDate, $endDate, $division, $userId, includeDetails: false, onlyMissingClockOut: $onlyMissingClockOut);
-        $detailQuery = $this->reportService->detailQuery($startDate, $endDate, $division, $userId, $onlyMissingClockOut);
+        $summaryRows = $canViewPayroll
+            ? $this->reportService->generate($startDate, $endDate, $division, $userId, includeDetails: false, onlyMissingClockOut: $onlyMissingClockOut)['summary_rows']
+            : collect();
+        $detailQuery = $canViewLogs
+            ? $this->reportService->detailQuery($startDate, $endDate, $division, $userId, $onlyMissingClockOut)
+            : null;
+
+        $prefix = match (true) {
+            $canViewPayroll && $canViewLogs => 'rekap-absensi-payroll',
+            $canViewPayroll => 'rekap-payroll',
+            default => 'rekap-log-harian',
+        };
 
         $filename = sprintf(
-            'rekap-absensi-%s-sd-%s.xlsx',
+            '%s-%s-sd-%s.xlsx',
+            $prefix,
             $startDate->format('Ymd'),
             $endDate->format('Ymd')
         );
 
         return Excel::download(
-            new AttendanceReportExport($report['summary_rows'], $detailQuery),
+            new AttendanceReportExport($summaryRows, $detailQuery, $canViewPayroll, $canViewLogs),
             $filename
         );
     }
 
     public function exportPdf(Request $request): Response|RedirectResponse
     {
+        $user = $request->user();
+        $canViewPayroll = $user?->canViewPayrollSummary() ?? false;
+        $canViewLogs = $user?->canViewAttendanceLogs() ?? false;
+        abort_unless($canViewPayroll || $canViewLogs, 403);
+
         [$startDate, $endDate, $division, $userId, $onlyMissingClockOut] = $this->parseFilters($request);
 
         if ($startDate->diffInDays($endDate) > self::MAX_PDF_RANGE_DAYS) {
@@ -171,20 +211,38 @@ class ReportController extends Controller
                 ->with('error', 'Export PDF dibatasi maksimal 93 hari per unduhan agar performa tetap stabil. Gunakan Export Excel untuk rentang lebih panjang.');
         }
 
-        $report = $this->reportService->generate($startDate, $endDate, $division, $userId, includeDetails: true, onlyMissingClockOut: $onlyMissingClockOut);
+        $report = $this->reportService->generate($startDate, $endDate, $division, $userId, includeDetails: $canViewLogs, onlyMissingClockOut: $onlyMissingClockOut);
+        if (! $canViewPayroll) {
+            $report['summary_rows'] = collect();
+        }
         $selectedEmployee = $userId !== null ? User::query()->find($userId) : null;
+
+        $brandLogoPath = public_path('images/logo-gayuh.png');
+        $brandLogoDataUri = is_file($brandLogoPath) && is_readable($brandLogoPath)
+            ? 'data:image/png;base64,'.base64_encode((string) file_get_contents($brandLogoPath))
+            : null;
 
         $pdf = Pdf::loadView('admin.reports.pdf', [
             'report' => $report,
             'divisionFilter' => $division,
             'selectedEmployee' => $selectedEmployee,
             'onlyMissingClockOut' => $onlyMissingClockOut,
+            'canViewPayroll' => $canViewPayroll,
+            'canViewLogs' => $canViewLogs,
+            'brandLogoDataUri' => $brandLogoDataUri,
             'printedAt' => now(),
-            'printedBy' => $request->user(),
+            'printedBy' => $user,
         ])->setPaper('a4', 'landscape');
 
+        $prefix = match (true) {
+            $canViewPayroll && $canViewLogs => 'laporan-absensi-payroll',
+            $canViewPayroll => 'laporan-payroll',
+            default => 'laporan-log-harian',
+        };
+
         $filename = sprintf(
-            'laporan-absensi-payroll-%s-sd-%s.pdf',
+            '%s-%s-sd-%s.pdf',
+            $prefix,
             $startDate->format('Ymd'),
             $endDate->format('Ymd')
         );
