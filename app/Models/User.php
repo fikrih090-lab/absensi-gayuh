@@ -28,8 +28,11 @@ use Illuminate\Support\Collection;
     'secondary_office_id',
     'is_flexible_location',
     'is_active',
+    'face_descriptors',
+    'face_enrolled_at',
+    'face_enrolled_by',
 ])]
-#[Hidden(['password', 'remember_token'])]
+#[Hidden(['password', 'remember_token', 'face_descriptors'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
@@ -47,7 +50,21 @@ class User extends Authenticatable
             'base_salary' => 'decimal:2',
             'is_flexible_location' => 'boolean',
             'is_active' => 'boolean',
+            'face_descriptors' => 'array',
+            'face_enrolled_at' => 'datetime',
         ];
+    }
+
+    public function hasFaceEnrolled(): bool
+    {
+        return is_array($this->face_descriptors)
+            && count($this->face_descriptors) > 0
+            && $this->face_enrolled_at !== null;
+    }
+
+    public function faceDescriptorsCount(): int
+    {
+        return is_array($this->face_descriptors) ? count($this->face_descriptors) : 0;
     }
 
     public function formattedBaseSalary(): string

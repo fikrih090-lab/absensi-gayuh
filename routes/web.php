@@ -103,6 +103,9 @@ Route::middleware(['auth', 'active'])->group(function (): void {
             Route::post('/absensi/tengah-malam', [EmployeeAttendanceController::class, 'midnightCheck'])
                 ->middleware('throttle:20,1')
                 ->name('attendance.midnight-check');
+            Route::post('/absensi/daftar-wajah', [EmployeeAttendanceController::class, 'enrollFace'])
+                ->middleware('throttle:10,1')
+                ->name('attendance.enroll-face');
             Route::get('/riwayat', [EmployeeAttendanceController::class, 'history'])->name('attendance.history');
             Route::redirect('/izin-cuti', '/cuti');
         });
@@ -126,6 +129,9 @@ Route::middleware(['auth', 'active'])->group(function (): void {
                 Route::post('/absensi-saya/tengah-malam', [EmployeeAttendanceController::class, 'midnightCheck'])
                     ->middleware('throttle:20,1')
                     ->name('attendance.midnight-check');
+                Route::post('/absensi-saya/daftar-wajah', [EmployeeAttendanceController::class, 'enrollFace'])
+                    ->middleware('throttle:10,1')
+                    ->name('attendance.enroll-face');
                 Route::get('/absensi-saya/riwayat', [EmployeeAttendanceController::class, 'history'])->name('attendance.history');
             });
 
@@ -133,6 +139,7 @@ Route::middleware(['auth', 'active'])->group(function (): void {
             Route::post('/karyawan', [AdminEmployeeController::class, 'store'])->name('employees.store');
             Route::put('/karyawan/{user}', [AdminEmployeeController::class, 'update'])->name('employees.update');
             Route::patch('/karyawan/{user}/toggle-flexible', [AdminEmployeeController::class, 'toggleFlexible'])->name('employees.toggle-flexible');
+            Route::post('/karyawan/{user}/reset-wajah', [AdminEmployeeController::class, 'resetFace'])->name('employees.reset-face');
             Route::delete('/karyawan/{user}', [AdminEmployeeController::class, 'destroy'])->name('employees.destroy');
 
             Route::get('/lokasi-kantor', [AdminOfficeLocationController::class, 'index'])->name('offices.index');

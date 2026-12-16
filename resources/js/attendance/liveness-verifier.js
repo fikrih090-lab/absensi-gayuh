@@ -1,25 +1,24 @@
 /**
- * Active 3D biometric liveness & anti-screen-replay verifier.
- * Prevents 2-phone photo spoofing (pointing phone A at a photo on phone B) by requiring:
- * 1) Real-time randomized facial actions impossible for a flat photo (blink/mouth open + 3D head yaw parallax)
- * 2) Strict single-face, minimum face-size, and anti-face-swap continuity checks
- * 3) Pixel motion variance check to reject frozen/static frames
+ * Lightweight 1-step active 3D biometric liveness verifier.
+ * Prevents 2-phone photo spoofing (pointing phone A at a photo on phone B) without frustrating real users:
+ * 1) Single natural action (~1 second): gentle head turn left/right (3D nose-to-jaw parallax) or 1 quick blink
+ * 2) Single-face, minimum face-size, and anti-face-swap continuity checks
+ * 3) Gentle pixel-motion variance check to catch frozen/static screens without false positives
  */
 
 const CHALLENGE_LABELS = {
-    blink: 'Kedipkan mata Anda 1 kali',
-    mouth_open: 'Buka mulut sebentar lalu tutup kembali',
-    turn_left: 'Tengok kepala ke KIRI lalu hadap depan',
-    turn_right: 'Tengok kepala ke KANAN lalu hadap depan',
-    nod_move: 'Gerakkan wajah sedikit ke kiri lalu kembali ke tengah',
+    blink: 'Kedipkan mata 1 kali',
+    turn_left: 'Tengok sedikit ke KIRI',
+    turn_right: 'Tengok sedikit ke KANAN',
+    nod_move: 'Gerakkan wajah sedikit ke samping',
 };
 
-const VERIFIED_VALIDITY_MS = 10000;
-const FACE_LOST_RESET_MS = 1100;
-const MIN_FACE_WIDTH_RATIO = 0.15;
-const MAX_SINGLE_TICK_JUMP_RATIO = 0.42;
-const STATIC_FRAME_DIFF_THRESHOLD = 0.55;
-const STATIC_FRAME_STREAK_LIMIT = 10;
+const VERIFIED_VALIDITY_MS = 30000;
+const FACE_LOST_RESET_MS = 2200;
+const MIN_FACE_WIDTH_RATIO = 0.12;
+const MAX_SINGLE_TICK_JUMP_RATIO = 0.55;
+const STATIC_FRAME_DIFF_THRESHOLD = 0.42;
+const STATIC_FRAME_STREAK_LIMIT = 18;
 
 function dist(a, b) {
     return Math.hypot(a.x - b.x, a.y - b.y);
@@ -51,24 +50,18 @@ function computeBiometrics(pts, mirrored) {
     const rightEar = eyeAspectRatio(pts, [42, 43, 44, 45, 46, 47]);
     const ear = leftEar !== null && rightEar !== null ? (leftEar + rightEar) / 2 : null;
 
-    // Inner mouth height (62-66, 61-67, 63-65) over mouth width (48-54)
-    const mouthWidth = dist(pts[48], pts[54]);
-    const mouthHeight =
-        (dist(pts[61], pts[67]) + dist(pts[62], pts[66]) + dist(pts[63], pts[65])) / 3;
-    const mar = mouthWidth > 1 ? mouthHeight / mouthWidth : null;
-
-    // 3D yaw parallax: nose tip (30) relative to jaw outer edges (1 and 15)
+    // 3D yaw parallax: nose tip (30) relative to jaw outer edges (1 and 15).
+    // Moving a flat 2D photo sideways does not change this internal 3D nose-to-jaw ratio.
     const leftEdgeX = pts[1].x;
     const rightEdgeX = pts[15].x;
     const span = rightEdgeX - leftEdgeX;
     let yaw = null;
     if (Math.abs(span) > 4) {
         const rawYaw = (pts[30].x - leftEdgeX) / span;
-        // Front camera preview is mirrored horizontally, so flip yaw to match user's visual left/right.
         yaw = mirrored ? 1 - rawYaw : rawYaw;
     }
 
-    return { ear, mar, yaw };
+    return { ear, yaw };
 }
 
 function sampleFaceFrameDiff(videoEl, box, scratchCanvas, prevLuma) {
@@ -111,14 +104,19 @@ function sampleFaceFrameDiff(videoEl, box, scratchCanvas, prevLuma) {
 
 export function createLivenessSession(hasLandmarks = true) {
     const scratchCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    let lastPickedChallenge = null;
 
     function buildChallenges(useLandmarks) {
         if (!useLandmarks) {
             return ['nod_move'];
         }
-        const action1 = Math.random() < 0.65 ? 'blink' : 'mouth_open';
-        const action2 = Math.random() < 0.5 ? 'turn_left' : 'turn_right';
-        return [action1, action2];
+
+        const pool = ['turn_left', 'turn_right', 'blink'];
+        const candidates = pool.filter((item) => item !== lastPickedChallenge);
+        const picked = candidates[Math.floor(Math.random() * candidates.length)] || 'turn_left';
+        lastPickedChallenge = picked;
+
+        return [picked];
     }
 
     let state = null;
@@ -138,7 +136,6 @@ export function createLivenessSession(hasLandmarks = true) {
             prevLuma: null,
             staticStreak: 0,
             earSamples: [],
-            marSamples: [],
             yawSamples: [],
             actionPeakReached: false,
             baselineBoxCenterX: null,
@@ -157,22 +154,29 @@ export function createLivenessSession(hasLandmarks = true) {
                 ? Math.max(0, VERIFIED_VALIDITY_MS - (Date.now() - state.verifiedAt))
                 : 0;
 
+        let progressPercent = 0;
+        if (state.verified) {
+            progressPercent = 100;
+        } else if (state.actionPeakReached) {
+            progressPercent = 70;
+        } else if (state.lastFaceSeenAt) {
+            progressPercent = 30;
+        }
+
         return {
             verified: state.verified,
             stepIndex: state.stepIndex,
             totalSteps: state.challenges.length,
             currentChallenge,
             instruction: state.verified
-                ? 'Wajah asli terverifikasi! Tekan Ambil Foto sekarang'
+                ? 'Wajah siap! Tekan Ambil Foto'
                 : CHALLENGE_LABELS[currentChallenge] || 'Arahkan wajah ke kamera',
             completed: [...state.completed],
             warning: state.warning,
             spoofSuspected: state.spoofSuspected,
             score: state.score,
             remainingSeconds: Math.ceil(remainingMs / 1000),
-            progressPercent: state.verified
-                ? 100
-                : Math.round((state.stepIndex / Math.max(1, state.challenges.length)) * 100),
+            progressPercent,
         };
     }
 
@@ -189,7 +193,7 @@ export function createLivenessSession(hasLandmarks = true) {
         if (state.stepIndex >= state.challenges.length) {
             state.verified = true;
             state.verifiedAt = Date.now();
-            state.score = state.useLandmarks ? 92 : 72;
+            state.score = state.useLandmarks ? 90 : 75;
         }
     }
 
@@ -197,14 +201,14 @@ export function createLivenessSession(hasLandmarks = true) {
         const now = Date.now();
         const faceCount = Array.isArray(boxes) ? boxes.length : 0;
 
-        // Expire stale verification after 10 seconds to prevent face-swap after passing liveness.
+        // Expire stale verification after 30 seconds to prevent face-swap after passing liveness.
         if (state.verified && state.verifiedAt && now - state.verifiedAt > VERIFIED_VALIDITY_MS) {
-            return reset(state.useLandmarks, 'Waktu verifikasi wajah habis. Ulangi gerakan singkat untuk keamanan.');
+            return reset(state.useLandmarks, 'Waktu verifikasi habis. Ulangi gerakan singkat sekali lagi.');
         }
 
         if (faceCount === 0) {
             if (state.lastFaceSeenAt && now - state.lastFaceSeenAt > FACE_LOST_RESET_MS && (state.stepIndex > 0 || state.verified)) {
-                return reset(state.useLandmarks, 'Wajah sempat hilang dari kamera. Ulangi verifikasi wajah asli.');
+                return reset(state.useLandmarks, 'Wajah sempat keluar dari bingkai. Arahkan wajah ke kamera.');
             }
             state.warning = null;
             return snapshot();
@@ -213,7 +217,7 @@ export function createLivenessSession(hasLandmarks = true) {
         if (faceCount > 1) {
             return reset(
                 state.useLandmarks,
-                'Terdeteksi lebih dari 1 wajah. Pastikan hanya wajah Anda di depan kamera (bukan layar HP lain).'
+                'Terdeteksi lebih dari 1 wajah. Pastikan hanya wajah Anda di depan kamera.'
             );
         }
 
@@ -222,12 +226,12 @@ export function createLivenessSession(hasLandmarks = true) {
         const faceRatio = box.width / Math.max(1, videoW);
 
         if (faceRatio < MIN_FACE_WIDTH_RATIO) {
-            state.warning = 'Wajah terlalu jauh. Dekatkan wajah Anda ke dalam bingkai oval.';
+            state.warning = 'Dekatkan wajah sedikit ke kamera.';
             return snapshot();
         }
 
-        // Continuity check: reject sudden bounding-box teleportation (classic face-to-phone swap mid-session).
-        if (state.prevBox && (state.stepIndex > 0 || state.verified)) {
+        // Continuity check: reject sudden bounding-box teleportation (face-to-phone swap mid-session).
+        if (state.prevBox && state.verified) {
             const prevCx = state.prevBox.x + state.prevBox.width / 2;
             const prevCy = state.prevBox.y + state.prevBox.height / 2;
             const curCx = box.x + box.width / 2;
@@ -237,7 +241,7 @@ export function createLivenessSession(hasLandmarks = true) {
             if (jumpRatio > MAX_SINGLE_TICK_JUMP_RATIO) {
                 return reset(
                     state.useLandmarks,
-                    'Posisi wajah berpindah tiba-tiba. Jangan arahkan kamera ke HP lain; ulangi verifikasi.'
+                    'Posisi wajah berpindah tiba-tiba. Ulangi gerakan singkat.'
                 );
             }
         }
@@ -257,7 +261,7 @@ export function createLivenessSession(hasLandmarks = true) {
 
             if (state.staticStreak >= STATIC_FRAME_STREAK_LIMIT) {
                 state.spoofSuspected = true;
-                state.warning = 'Gambar kamera tampak statis seperti foto/layar HP. Gerakkan wajah Anda secara langsung.';
+                state.warning = 'Gambar tampak statis seperti foto/layar HP. Gerakkan wajah Anda langsung.';
                 if (state.verified) {
                     return reset(state.useLandmarks, state.warning);
                 }
@@ -279,14 +283,11 @@ export function createLivenessSession(hasLandmarks = true) {
                 return snapshot();
             }
 
-            // Collect calm neutral baseline samples on the first frames.
-            if (bio.ear !== null && state.earSamples.length < 5 && bio.ear > 0.21) {
+            // Collect calm neutral baseline samples on the first 3 frames.
+            if (bio.ear !== null && state.earSamples.length < 3 && bio.ear > 0.2) {
                 state.earSamples.push(bio.ear);
             }
-            if (bio.mar !== null && state.marSamples.length < 5 && bio.mar < 0.35) {
-                state.marSamples.push(bio.mar);
-            }
-            if (bio.yaw !== null && state.yawSamples.length < 5 && bio.yaw >= 0.38 && bio.yaw <= 0.62) {
+            if (bio.yaw !== null && state.yawSamples.length < 3 && bio.yaw >= 0.35 && bio.yaw <= 0.65) {
                 state.yawSamples.push(bio.yaw);
             }
 
@@ -294,45 +295,24 @@ export function createLivenessSession(hasLandmarks = true) {
                 state.earSamples.length > 0
                     ? state.earSamples.reduce((a, b) => a + b, 0) / state.earSamples.length
                     : 0.29;
-            const marBase =
-                state.marSamples.length > 0
-                    ? state.marSamples.reduce((a, b) => a + b, 0) / state.marSamples.length
-                    : 0.14;
             const yawBase =
                 state.yawSamples.length > 0
                     ? state.yawSamples.reduce((a, b) => a + b, 0) / state.yawSamples.length
                     : 0.5;
 
             if (currentChallenge === 'blink' && bio.ear !== null) {
-                const closeThreshold = Math.min(0.23, Math.max(0.17, earBase * 0.78));
-                const reopenThreshold = Math.min(0.26, Math.max(0.21, earBase * 0.87));
-
-                if (!state.actionPeakReached && bio.ear <= closeThreshold) {
-                    state.actionPeakReached = true;
-                } else if (state.actionPeakReached && bio.ear >= reopenThreshold) {
-                    advanceChallenge();
-                }
-            } else if (currentChallenge === 'mouth_open' && bio.mar !== null) {
-                const openThreshold = Math.max(0.36, marBase + 0.16);
-                const closeThreshold = Math.max(0.24, marBase + 0.08);
-
-                if (!state.actionPeakReached && bio.mar >= openThreshold) {
-                    state.actionPeakReached = true;
-                } else if (state.actionPeakReached && bio.mar <= closeThreshold) {
+                const closeThreshold = Math.min(0.24, Math.max(0.18, earBase * 0.84));
+                if (bio.ear <= closeThreshold) {
                     advanceChallenge();
                 }
             } else if (currentChallenge === 'turn_left' && bio.yaw !== null) {
-                const turnThreshold = Math.min(0.39, yawBase - 0.1);
-                if (!state.actionPeakReached && bio.yaw <= turnThreshold) {
-                    state.actionPeakReached = true;
-                } else if (state.actionPeakReached && bio.yaw >= 0.4 && bio.yaw <= 0.62) {
+                const turnThreshold = Math.min(0.42, yawBase - 0.075);
+                if (bio.yaw <= turnThreshold) {
                     advanceChallenge();
                 }
             } else if (currentChallenge === 'turn_right' && bio.yaw !== null) {
-                const turnThreshold = Math.max(0.61, yawBase + 0.1);
-                if (!state.actionPeakReached && bio.yaw >= turnThreshold) {
-                    state.actionPeakReached = true;
-                } else if (state.actionPeakReached && bio.yaw >= 0.38 && bio.yaw <= 0.6) {
+                const turnThreshold = Math.max(0.58, yawBase + 0.075);
+                if (bio.yaw >= turnThreshold) {
                     advanceChallenge();
                 }
             }
@@ -341,14 +321,12 @@ export function createLivenessSession(hasLandmarks = true) {
             return snapshot();
         }
 
-        // Native-only fallback (no 68 landmarks): require controlled horizontal movement + return to center.
+        // Native-only fallback (no 68 landmarks): gentle horizontal head shift completes immediately.
         const centerXNorm = (box.x + box.width / 2) / Math.max(1, videoW);
         if (state.baselineBoxCenterX === null) {
             state.baselineBoxCenterX = centerXNorm;
         }
-        if (!state.actionPeakReached && Math.abs(centerXNorm - state.baselineBoxCenterX) >= 0.09) {
-            state.actionPeakReached = true;
-        } else if (state.actionPeakReached && Math.abs(centerXNorm - state.baselineBoxCenterX) <= 0.05) {
+        if (Math.abs(centerXNorm - state.baselineBoxCenterX) >= 0.065) {
             advanceChallenge();
         }
 

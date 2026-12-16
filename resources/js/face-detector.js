@@ -1,6 +1,8 @@
 let cachedFaceApiModule = null;
 let cachedModelPromise = null;
 let cachedLandmarksReady = false;
+let cachedRecognitionPromise = null;
+let cachedRecognitionReady = false;
 
 async function loadLocalFaceApi(modelBaseUrl) {
     if (!cachedFaceApiModule) {
@@ -33,9 +35,66 @@ async function loadLocalFaceApi(modelBaseUrl) {
     };
 }
 
+async function loadLocalRecognitionModel(modelBaseUrl) {
+    const loaded = await loadLocalFaceApi(modelBaseUrl);
+    if (!loaded.hasLandmarks) {
+        return false;
+    }
+
+    if (cachedRecognitionReady) {
+        return true;
+    }
+
+    if (!cachedRecognitionPromise) {
+        cachedRecognitionPromise = loaded.faceApi.nets.faceRecognitionNet
+            .loadFromUri(modelBaseUrl)
+            .then(() => {
+                cachedRecognitionReady = true;
+                return true;
+            })
+            .catch(() => {
+                cachedRecognitionPromise = null;
+                cachedRecognitionReady = false;
+                return false;
+            });
+    }
+
+    return cachedRecognitionPromise;
+}
+
+export function computeDescriptorDistance(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== 128 || b.length !== 128) {
+        return Infinity;
+    }
+
+    let sum = 0;
+    for (let i = 0; i < 128; i += 1) {
+        const diff = Number(a[i]) - Number(b[i]);
+        sum += diff * diff;
+    }
+
+    return Math.sqrt(sum);
+}
+
+export function bestDescriptorDistance(probe, enrolledList) {
+    if (!Array.isArray(probe) || probe.length !== 128 || !Array.isArray(enrolledList) || enrolledList.length === 0) {
+        return Infinity;
+    }
+
+    let best = Infinity;
+    for (const sample of enrolledList) {
+        const distance = computeDescriptorDistance(probe, sample);
+        if (distance < best) {
+            best = distance;
+        }
+    }
+
+    return best;
+}
+
 /**
- * Create a resilient local-only face + 68-landmark detector session:
- * 1) Local @vladmandic/face-api TinyFaceDetector + FaceLandmark68TinyNet from /models/face-api (zero external CDN)
+ * Create a resilient local-only face + 68-landmark + 128-d face recognition detector session:
+ * 1) Local @vladmandic/face-api TinyFaceDetector + FaceLandmark68TinyNet + FaceRecognitionNet from /models/face-api
  * 2) Browser native FaceDetector API when local ML fails to initialize
  * 3) Safe fallback mode that flags the record for HRD review instead of locking out legacy hardware
  */
@@ -81,7 +140,7 @@ export function createFaceDetector(modelBaseUrl = '/models/face-api') {
 
         engine = 'fallback';
 
-        return { ready: false, engine, hasLandmarks: false };
+        return { ready: false, engine: 'fallback', hasLandmarks: false };
     }
 
     async function init() {
@@ -89,13 +148,23 @@ export function createFaceDetector(modelBaseUrl = '/models/face-api') {
             return { ready: true, engine, hasLandmarks: landmarksAvailable };
         }
 
-        // Prioritize local ML so 68-point facial landmarks (blink, mouth, 3D head yaw) work across Android, iOS, and Desktop.
         const mlState = await initLocalMl();
         if (mlState.ready) {
             return mlState;
         }
 
         return initNative();
+    }
+
+    async function ensureRecognitionReady() {
+        if (engine !== 'local-ml') {
+            const state = await init();
+            if (!state.ready || engine !== 'local-ml') {
+                return false;
+            }
+        }
+
+        return loadLocalRecognitionModel(modelBaseUrl);
     }
 
     async function detect(videoEl) {
@@ -181,9 +250,47 @@ export function createFaceDetector(modelBaseUrl = '/models/face-api') {
         return { engine: 'fallback', boxes: [], landmarks: [], hasLandmarks: false, fallback: true };
     }
 
+    /**
+     * Extract a single 128-d face descriptor from the live video frame (used on-demand for enrollment and 1:1 matching).
+     */
+    async function extractDescriptor(videoEl) {
+        if (!videoEl || videoEl.readyState < 2 || !videoEl.videoWidth || !videoEl.videoHeight) {
+            return null;
+        }
+
+        const ready = await ensureRecognitionReady();
+        if (!ready || !faceApi || !mlOptions) {
+            return { unavailable: true, descriptor: null };
+        }
+
+        try {
+            const detections = await faceApi
+                .detectAllFaces(videoEl, mlOptions)
+                .withFaceLandmarks(true)
+                .withFaceDescriptors();
+
+            const list = Array.isArray(detections) ? detections : [];
+            if (list.length !== 1 || !list[0]?.descriptor) {
+                return { unavailable: false, faceCount: list.length, descriptor: null };
+            }
+
+            const descriptor = Array.from(list[0].descriptor).map((val) => Math.round(Number(val) * 10000) / 10000);
+
+            return {
+                unavailable: false,
+                faceCount: 1,
+                descriptor,
+            };
+        } catch {
+            return { unavailable: true, descriptor: null };
+        }
+    }
+
     return {
         init,
         detect,
+        ensureRecognitionReady,
+        extractDescriptor,
         getEngine: () => engine,
         hasLandmarks: () => landmarksAvailable,
     };

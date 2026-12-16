@@ -48,6 +48,7 @@ class AttendanceService
         private readonly TelegramNotificationService $telegramNotificationService,
         private readonly MissingClockOutService $missingClockOutService,
         private readonly ShiftResolutionService $shiftResolutionService,
+        private readonly FaceRecognitionService $faceRecognitionService,
     ) {}
 
     /**
@@ -186,7 +187,8 @@ class AttendanceService
         bool $clientStamped = false,
         ?string $livenessStatus = null,
         ?string $livenessChallenges = null,
-        ?int $livenessScore = null
+        ?int $livenessScore = null,
+        ?string $faceDescriptor = null
     ): Attendance {
         $now = CarbonImmutable::instance($serverNow ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
 
@@ -197,7 +199,7 @@ class AttendanceService
         }
 
         $this->assertAcceptableAccuracy($accuracy);
-        $livenessFlag = $this->validateLivenessPayload($livenessStatus, $livenessChallenges, $livenessScore);
+        $livenessFlag = $this->validateLivenessAndFaceMatch($user, $livenessStatus, $livenessChallenges, $livenessScore, $faceDescriptor);
 
         $allowedOffices = $this->resolveAllowedOfficeLocations($user);
         $geofence = $this->geofenceService->evaluateMultiple($user, $allowedOffices, $latitude, $longitude);
@@ -425,7 +427,8 @@ class AttendanceService
         bool $clientStamped = false,
         ?string $livenessStatus = null,
         ?string $livenessChallenges = null,
-        ?int $livenessScore = null
+        ?int $livenessScore = null,
+        ?string $faceDescriptor = null
     ): Attendance {
         $now = CarbonImmutable::instance($serverNow ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
 
@@ -436,7 +439,7 @@ class AttendanceService
         }
 
         $this->assertAcceptableAccuracy($accuracy);
-        $livenessFlag = $this->validateLivenessPayload($livenessStatus, $livenessChallenges, $livenessScore);
+        $livenessFlag = $this->validateLivenessAndFaceMatch($user, $livenessStatus, $livenessChallenges, $livenessScore, $faceDescriptor);
 
         $openAttendance = $this->findActiveOpenSession($user, $now);
 
@@ -653,7 +656,8 @@ class AttendanceService
         bool $clientStamped = false,
         ?string $livenessStatus = null,
         ?string $livenessChallenges = null,
-        ?int $livenessScore = null
+        ?int $livenessScore = null,
+        ?string $faceDescriptor = null
     ): Attendance {
         if (! in_array($slot, [1, 2], true)) {
             throw ValidationException::withMessages([
@@ -670,7 +674,7 @@ class AttendanceService
         $now = CarbonImmutable::instance($serverNow ?? now())->setTimezone(config('app.timezone', 'Asia/Jakarta'));
 
         $this->assertAcceptableAccuracy($accuracy);
-        $livenessFlag = $this->validateLivenessPayload($livenessStatus, $livenessChallenges, $livenessScore);
+        $livenessFlag = $this->validateLivenessAndFaceMatch($user, $livenessStatus, $livenessChallenges, $livenessScore, $faceDescriptor);
 
         $openAttendance = $this->findActiveOpenSession($user, $now);
 
@@ -939,13 +943,45 @@ class AttendanceService
     }
 
     /**
+     * Enforce both active liveness and 1:1 enrolled face matching (when the account has enrolled face vectors).
+     *
+     * @return array{flagged: bool, reason: ?string}
+     *
+     * @throws ValidationException
+     */
+    private function validateLivenessAndFaceMatch(
+        User $user,
+        ?string $livenessStatus,
+        ?string $livenessChallenges,
+        ?int $livenessScore,
+        ?string $faceDescriptor
+    ): array {
+        $livenessFlag = $this->validateLivenessPayload($livenessStatus, $livenessChallenges, $livenessScore);
+        $faceMatch = $this->faceRecognitionService->verifyProbeForUser($user, $faceDescriptor, $livenessStatus);
+
+        if (! $faceMatch['flagged']) {
+            return $livenessFlag;
+        }
+
+        $reasons = array_values(array_filter([
+            $livenessFlag['reason'],
+            $faceMatch['reason'],
+        ]));
+
+        return [
+            'flagged' => true,
+            'reason' => implode('; ', $reasons),
+        ];
+    }
+
+    /**
      * Enforce server-side anti-spoofing liveness validation and auto-flag devices that could not run local ML.
      *
      * @return array{flagged: bool, reason: ?string}
      *
      * @throws ValidationException
      */
-    private function validateLivenessPayload(
+    public function validateLivenessPayload(
         ?string $livenessStatus,
         ?string $livenessChallenges,
         ?int $livenessScore
@@ -972,10 +1008,10 @@ class AttendanceService
             static fn (string $token): bool => in_array($token, self::ALLOWED_LIVENESS_CHALLENGES, true)
         )));
 
-        $hasMinimumChallenges = count($completed) >= 2 || in_array('nod_move', $completed, true);
+        $hasMinimumChallenges = count($completed) >= 1;
         if (! $hasMinimumChallenges || ($livenessScore ?? 0) < 60) {
             throw ValidationException::withMessages([
-                'photo' => 'Bukti verifikasi keaslian wajah tidak lengkap. Ulangi instruksi gerakan wajah secara langsung di depan kamera.',
+                'photo' => 'Verifikasi wajah belum selesai. Lakukan 1 gerakan singkat di depan kamera lalu ambil foto.',
             ]);
         }
 

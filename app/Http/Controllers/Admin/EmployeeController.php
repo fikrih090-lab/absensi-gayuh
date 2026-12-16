@@ -8,6 +8,7 @@ use App\Http\Requests\Admin\StoreEmployeeRequest;
 use App\Http\Requests\Admin\UpdateEmployeeRequest;
 use App\Models\OfficeLocation;
 use App\Models\User;
+use App\Services\FaceRecognitionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -154,6 +155,17 @@ class EmployeeController extends Controller
         return redirect()
             ->route('admin.employees.index')
             ->with('success', "Mode lokasi fleksibel untuk {$user->name} {$label}.");
+    }
+
+    public function resetFace(User $user, FaceRecognitionService $faceRecognitionService): RedirectResponse
+    {
+        Gate::authorize('update', $user);
+
+        $faceRecognitionService->reset($user);
+
+        return redirect()
+            ->route('admin.employees.index')
+            ->with('success', "Data wajah {$user->name} berhasil direset. Karyawan dapat mendaftar ulang wajah pada absensi berikutnya.");
     }
 
     public function destroy(Request $request, User $user): RedirectResponse

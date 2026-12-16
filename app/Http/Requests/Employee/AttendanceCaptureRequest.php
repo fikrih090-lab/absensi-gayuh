@@ -27,6 +27,7 @@ abstract class AttendanceCaptureRequest extends FormRequest
             'liveness_status' => ['nullable', 'string', 'in:verified,fallback,failed,spoof_suspected'],
             'liveness_challenges' => ['nullable', 'string', 'max:120'],
             'liveness_score' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'face_descriptor' => ['nullable', 'string', 'max:4096'],
             'photo' => [
                 'required',
                 'file',

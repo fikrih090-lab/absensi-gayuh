@@ -1,5 +1,5 @@
 import { formatWibLongDate, formatWibTime } from './wib-clock';
-import { createFaceDetector } from './face-detector';
+import { bestDescriptorDistance, computeDescriptorDistance, createFaceDetector } from './face-detector';
 import { MAX_GPS_ACCURACY_METERS, evaluateOfficeLocations } from './attendance/geo-utils';
 import { createLivenessSession } from './attendance/liveness-verifier';
 import {
@@ -42,6 +42,10 @@ function register(Alpine) {
         clockInUrl: config.clockInUrl,
         clockOutUrl: config.clockOutUrl,
         midnightCheckUrl: config.midnightCheckUrl || null,
+        enrollFaceUrl: config.enrollFaceUrl || null,
+        faceEnrolled: Boolean(config.faceEnrolled),
+        faceEnrolledAtLabel: config.faceEnrolledAtLabel || null,
+        faceDescriptors: Array.isArray(config.faceDescriptors) ? config.faceDescriptors : [],
         csrfToken: config.csrfToken,
         brandLogoUrl: config.brandLogoUrl || null,
         brandLogoFallbackUrl: config.brandLogoFallbackUrl || null,
@@ -52,12 +56,21 @@ function register(Alpine) {
         clockTimer: null,
 
         cameraOpen: false,
+        cameraMode: 'attendance',
         facingMode: 'user',
         hasMultipleCameras: false,
         switchingCamera: false,
         stream: null,
         cameraStatus: 'idle',
         cameraError: null,
+
+        enrollingFace: false,
+        enrollSamplesCollected: 0,
+        enrollTotalSamples: 3,
+        enrollError: null,
+        faceMatchStatus: 'idle',
+        faceMatchDistance: null,
+        matchedProbeDescriptor: null,
 
         faceDetector: null,
         faceDetectorStatus: 'idle',
@@ -68,7 +81,7 @@ function register(Alpine) {
         livenessSession: null,
         livenessVerified: false,
         livenessStepIndex: 0,
-        livenessTotalSteps: 2,
+        livenessTotalSteps: 1,
         livenessInstruction: 'Arahkan wajah ke kamera',
         livenessCompleted: [],
         livenessWarning: null,
@@ -169,20 +182,43 @@ function register(Alpine) {
 
         get faceStatusLabel() {
             if (this.faceDetectorStatus === 'loading') {
-                return 'Menyiapkan verifikasi keaslian wajah...';
+                return 'Menyiapkan deteksi wajah...';
             }
             if (this.faceDetectorStatus === 'fallback') {
-                return 'Mode standar aktif (akan diverifikasi HRD)';
+                return 'Mode standar aktif';
             }
-            if (this.faceDetectorStatus === 'ready') {
-                if (this.livenessVerified && this.faceDetected && this.faceCount === 1) {
-                    return `Wajah asli terverifikasi (${this.livenessRemainingSeconds} dtk)`;
+            if (this.cameraMode === 'enroll') {
+                if (this.enrollingFace) {
+                    return `Menyimpan data wajah (${this.enrollSamplesCollected}/${this.enrollTotalSamples})...`;
                 }
                 if (this.faceCount > 1) {
                     return `Wajah terdeteksi (${this.faceCount}) - hanya boleh 1 wajah`;
                 }
                 if (this.faceDetected) {
-                    return `Wajah terdeteksi · Langkah ${Math.min(this.livenessStepIndex + 1, this.livenessTotalSteps)}/${this.livenessTotalSteps}`;
+                    return this.livenessInstruction || 'Wajah terdeteksi';
+                }
+                return 'Arahkan wajah ke kamera untuk pendaftaran 1x';
+            }
+            if (this.faceDetectorStatus === 'ready') {
+                if (this.livenessVerified && this.faceDetected && this.faceCount === 1) {
+                    if (this.faceEnrolled) {
+                        if (this.faceMatchStatus === 'matching') {
+                            return 'Mencocokkan wajah terdaftar...';
+                        }
+                        if (this.faceMatchStatus === 'mismatch') {
+                            return 'Wajah tidak cocok dengan pemilik akun';
+                        }
+                        if (this.faceMatchStatus === 'matched') {
+                            return `Wajah cocok & siap (${this.livenessRemainingSeconds} dtk)`;
+                        }
+                    }
+                    return `Wajah siap (${this.livenessRemainingSeconds} dtk)`;
+                }
+                if (this.faceCount > 1) {
+                    return `Wajah terdeteksi (${this.faceCount}) - hanya boleh 1 wajah`;
+                }
+                if (this.faceDetected) {
+                    return this.livenessInstruction || 'Wajah terdeteksi';
                 }
                 return 'Arahkan wajah ke kamera';
             }
@@ -197,22 +233,53 @@ function register(Alpine) {
         },
 
         get livenessReadyForCapture() {
+            if (this.cameraMode === 'enroll') {
+                return false;
+            }
             if (this.faceDetectorStatus === 'fallback') {
                 return true;
             }
             if (this.faceDetectorStatus !== 'ready') {
                 return false;
             }
-            return (
+            const baseOk =
                 this.livenessVerified &&
                 this.faceDetected &&
                 this.faceCount === 1 &&
-                !this.livenessSpoofSuspected
-            );
+                !this.livenessSpoofSuspected;
+            if (!baseOk) {
+                return false;
+            }
+            if (this.faceEnrolled) {
+                return this.faceMatchStatus === 'matched' || this.faceMatchStatus === 'unavailable';
+            }
+            return true;
+        },
+
+        get cameraBannerMessage() {
+            if (this.cameraMode === 'enroll') {
+                if (this.enrollError) {
+                    return this.enrollError;
+                }
+                if (this.enrollingFace) {
+                    return `Tahan sebentar, merekam wajah (${this.enrollSamplesCollected}/${this.enrollTotalSamples})...`;
+                }
+                return this.livenessWarning || this.livenessInstruction;
+            }
+            if (this.faceMatchStatus === 'matching') {
+                return 'Mencocokkan wajah Anda dengan data terdaftar...';
+            }
+            if (this.faceMatchStatus === 'mismatch') {
+                return 'Wajah tidak cocok dengan data terdaftar akun ini! Pastikan Anda absen sendiri.';
+            }
+            if (this.livenessVerified && this.faceEnrolled && this.faceMatchStatus === 'matched') {
+                return 'Wajah cocok! Tekan Ambil Foto';
+            }
+            return this.livenessWarning || this.livenessInstruction;
         },
 
         get cameraSubmitHint() {
-            if (this.submitting || this.canSubmit) {
+            if (this.cameraMode === 'enroll' || this.submitting || this.canSubmit) {
                 return null;
             }
             if (this.cameraStatus !== 'ready') {
@@ -233,10 +300,16 @@ function register(Alpine) {
                 return `Belum waktunya pulang (dibuka mulai ${this.minClockOutLabel} WIB).`;
             }
             if (this.faceDetectorStatus === 'loading') {
-                return 'Menyiapkan verifikasi keaslian wajah (anti-foto layar HP)...';
+                return 'Menyiapkan deteksi wajah...';
+            }
+            if (this.faceMatchStatus === 'matching') {
+                return 'Mencocokkan wajah dengan data wajah terdaftar...';
+            }
+            if (this.faceMatchStatus === 'mismatch') {
+                return 'Wajah tidak cocok dengan pemilik akun. Tekan Coba Ulang atau hubungi HRD jika perlu reset wajah.';
             }
             if (this.faceDetectorStatus === 'ready' && !this.livenessReadyForCapture) {
-                return this.livenessWarning || this.livenessInstruction || 'Ikuti instruksi gerakan wajah untuk membuka tombol Ambil Foto.';
+                return this.livenessWarning || this.livenessInstruction || 'Lakukan gerakan singkat untuk membuka tombol Ambil Foto.';
             }
             return 'Pastikan kamera, verifikasi wajah, dan GPS siap sebelum mengambil foto.';
         },
@@ -456,6 +529,9 @@ function register(Alpine) {
         },
 
         get activeActionTitle() {
+            if (this.cameraMode === 'enroll') {
+                return 'Daftar Wajah 1 Kali (Verifikasi Pemilik Akun)';
+            }
             if (this.selectedAction === 'clock_out') {
                 return 'Absen Pulang (Clock-Out)';
             }
@@ -540,12 +616,34 @@ function register(Alpine) {
             this.submitError = null;
         },
 
+        async openFaceEnrollment() {
+            if (this.submitting || this.enrollingFace || this.faceEnrolled) {
+                return;
+            }
+
+            this.submitError = null;
+            this.submitSuccess = null;
+            this.enrollError = null;
+            this.enrollSamplesCollected = 0;
+            this.cameraMode = 'enroll';
+            this.cameraOpen = true;
+            document.body.style.overflow = 'hidden';
+
+            await this.$nextTick();
+            await this.startCamera();
+        },
+
         async openCameraForSelectedAction() {
             if (!this.canOpenCamera) {
                 return;
             }
 
             this.submitError = null;
+            this.enrollError = null;
+            this.cameraMode = 'attendance';
+            this.faceMatchStatus = 'idle';
+            this.faceMatchDistance = null;
+            this.matchedProbeDescriptor = null;
             this.cameraOpen = true;
             document.body.style.overflow = 'hidden';
 
@@ -560,6 +658,12 @@ function register(Alpine) {
         closeCamera() {
             this.stopCamera();
             this.cameraOpen = false;
+            this.cameraMode = 'attendance';
+            this.enrollingFace = false;
+            this.enrollError = null;
+            this.faceMatchStatus = 'idle';
+            this.faceMatchDistance = null;
+            this.matchedProbeDescriptor = null;
             this.cameraStatus = 'idle';
             this.cameraError = null;
             document.body.style.overflow = '';
@@ -767,7 +871,7 @@ function register(Alpine) {
             }
             this.livenessVerified = Boolean(snap.verified);
             this.livenessStepIndex = Number(snap.stepIndex) || 0;
-            this.livenessTotalSteps = Number(snap.totalSteps) || 2;
+            this.livenessTotalSteps = Number(snap.totalSteps) || 1;
             this.livenessInstruction = snap.instruction || 'Arahkan wajah ke kamera';
             this.livenessCompleted = Array.isArray(snap.completed) ? snap.completed : [];
             this.livenessWarning = snap.warning || null;
@@ -778,8 +882,153 @@ function register(Alpine) {
         },
 
         resetLivenessChallenge() {
+            this.faceMatchStatus = 'idle';
+            this.faceMatchDistance = null;
+            this.matchedProbeDescriptor = null;
+            this.enrollError = null;
             if (this.livenessSession) {
                 this.applyLivenessSnapshot(this.livenessSession.reset(this.faceHasLandmarks));
+            }
+        },
+
+        retryFaceMatch() {
+            if (this.cameraMode === 'enroll') {
+                this.enrollError = null;
+                this.enrollSamplesCollected = 0;
+                this.enrollingFace = false;
+                if (this.livenessSession) {
+                    this.applyLivenessSnapshot(this.livenessSession.reset(this.faceHasLandmarks));
+                }
+                return;
+            }
+            this.faceMatchStatus = 'idle';
+            this.faceMatchDistance = null;
+            this.matchedProbeDescriptor = null;
+        },
+
+        async runFaceEnrollmentCapture() {
+            if (this.enrollingFace || !this.cameraOpen || this.cameraMode !== 'enroll' || !this.enrollFaceUrl) {
+                return;
+            }
+
+            const video = this.$refs?.videoEl;
+            if (!video || !this.faceDetector) {
+                return;
+            }
+
+            this.enrollingFace = true;
+            this.enrollError = null;
+            this.enrollSamplesCollected = 0;
+
+            const livenessChallengesPayload = this.livenessCompleted.join(',');
+            const livenessScorePayload = this.livenessScore || 90;
+
+            try {
+                const samples = [];
+                let attempts = 0;
+
+                while (samples.length < this.enrollTotalSamples && attempts < 8 && this.cameraOpen && this.cameraMode === 'enroll') {
+                    attempts += 1;
+                    const extracted = await this.faceDetector.extractDescriptor(video);
+                    if (extracted?.unavailable) {
+                        this.enrollError = 'Perangkat ini tidak mendukung perekaman fitur wajah. Anda tetap dapat absen seperti biasa.';
+                        return;
+                    }
+                    if (extracted?.descriptor) {
+                        if (samples.length === 0 || computeDescriptorDistance(samples[0], extracted.descriptor) <= 0.6) {
+                            samples.push(extracted.descriptor);
+                            this.enrollSamplesCollected = samples.length;
+                        }
+                    }
+                    if (samples.length < this.enrollTotalSamples) {
+                        await new Promise((resolve) => window.setTimeout(resolve, 260));
+                    }
+                }
+
+                if (!this.cameraOpen || this.cameraMode !== 'enroll') {
+                    return;
+                }
+
+                if (samples.length === 0) {
+                    this.enrollError = 'Wajah belum terbaca jelas. Pastikan cahaya cukup lalu tekan Coba Ulang.';
+                    return;
+                }
+
+                const response = await fetch(this.enrollFaceUrl, {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRF-TOKEN': this.csrfToken,
+                        'Content-Type': 'application/json',
+                        Accept: 'application/json',
+                    },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({
+                        descriptors: samples,
+                        liveness_status: 'verified',
+                        liveness_challenges: livenessChallengesPayload || 'turn_left',
+                        liveness_score: livenessScorePayload,
+                    }),
+                });
+
+                const payload = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    const firstErr = payload?.errors ? Object.values(payload.errors).flat()[0] : null;
+                    this.enrollError = firstErr || payload?.message || 'Gagal menyimpan data wajah. Coba lagi.';
+                    return;
+                }
+
+                this.faceEnrolled = true;
+                this.faceDescriptors = Array.isArray(payload?.data?.descriptors) ? payload.data.descriptors : samples;
+                this.faceEnrolledAtLabel = payload?.data?.enrolled_at || 'Baru saja';
+                this.submitSuccess = payload?.message || 'Data wajah berhasil didaftarkan (1 kali).';
+                this.lastResponseData = null;
+                this.closeCamera();
+            } catch {
+                this.enrollError = 'Terjadi gangguan jaringan saat menyimpan data wajah. Coba lagi.';
+            } finally {
+                this.enrollingFace = false;
+            }
+        },
+
+        async runEnrolledFaceMatch() {
+            if (!this.faceEnrolled || !this.cameraOpen || this.cameraMode !== 'attendance' || this.faceMatchStatus === 'matching') {
+                return;
+            }
+
+            const video = this.$refs?.videoEl;
+            if (!video || !this.faceDetector) {
+                return;
+            }
+
+            this.faceMatchStatus = 'matching';
+            this.faceMatchDistance = null;
+            this.matchedProbeDescriptor = null;
+
+            const extracted = await this.faceDetector.extractDescriptor(video);
+            if (!this.cameraOpen || this.cameraMode !== 'attendance') {
+                return;
+            }
+
+            if (!extracted || extracted.unavailable) {
+                this.faceMatchStatus = 'unavailable';
+                return;
+            }
+
+            if (!extracted.descriptor) {
+                // Retry on next detection tick when face was temporarily blurry or off-angle.
+                this.faceMatchStatus = 'idle';
+                return;
+            }
+
+            const distance = bestDescriptorDistance(extracted.descriptor, this.faceDescriptors);
+            this.faceMatchDistance = Math.round(distance * 1000) / 1000;
+
+            if (distance <= 0.65) {
+                this.matchedProbeDescriptor = extracted.descriptor;
+                this.faceMatchStatus = 'matched';
+            } else {
+                this.matchedProbeDescriptor = null;
+                this.faceMatchStatus = 'mismatch';
             }
         },
 
@@ -816,13 +1065,18 @@ function register(Alpine) {
             this.applyLivenessSnapshot(this.livenessSession.snapshot());
             this.faceDetectorStatus = 'ready';
 
+            // Preload local face recognition weights in the background while user completes the 1-step check.
+            if ((this.cameraMode === 'enroll' || this.faceEnrolled) && this.faceHasLandmarks) {
+                this.faceDetector.ensureRecognitionReady().catch(() => {});
+            }
+
             const runTick = async () => {
                 if (sessionId !== this.faceLoopSessionId || !this.cameraOpen || this.submitting) {
                     return;
                 }
 
                 const video = this.$refs?.videoEl;
-                if (video && video.readyState >= 2) {
+                if (video && video.readyState >= 2 && !this.enrollingFace && this.faceMatchStatus !== 'matching') {
                     const result = await this.faceDetector.detect(video);
                     if (sessionId !== this.faceLoopSessionId || !this.cameraOpen) {
                         return;
@@ -849,13 +1103,28 @@ function register(Alpine) {
                             mirrored: this.facingMode === 'user',
                         });
                         this.applyLivenessSnapshot(snap);
+
+                        // If liveness reset (e.g. face lost or expired), also clear previous face match result.
+                        if (!snap.verified && this.faceMatchStatus !== 'idle') {
+                            this.faceMatchStatus = 'idle';
+                            this.faceMatchDistance = null;
+                            this.matchedProbeDescriptor = null;
+                        }
                     }
 
                     this.drawFaceBoundingBoxes(result.boxes);
+
+                    if (this.livenessVerified && this.faceDetected && this.faceCount === 1) {
+                        if (this.cameraMode === 'enroll' && !this.enrollingFace && !this.enrollError) {
+                            this.runFaceEnrollmentCapture();
+                        } else if (this.cameraMode === 'attendance' && this.faceEnrolled && this.faceMatchStatus === 'idle') {
+                            this.runEnrolledFaceMatch();
+                        }
+                    }
                 }
 
                 if (sessionId === this.faceLoopSessionId && this.cameraOpen) {
-                    this.faceLoopTimer = window.setTimeout(runTick, 220);
+                    this.faceLoopTimer = window.setTimeout(runTick, 120);
                 }
             };
 
@@ -878,6 +1147,9 @@ function register(Alpine) {
             this.livenessScore = 0;
             this.livenessRemainingSeconds = 0;
             this.livenessProgressPercent = 0;
+            this.faceMatchStatus = 'idle';
+            this.faceMatchDistance = null;
+            this.matchedProbeDescriptor = null;
             this.clearFaceOverlay();
         },
 
@@ -960,16 +1232,21 @@ function register(Alpine) {
                 return;
             }
 
-            // Snapshot liveness verification proof right before pausing detection loop.
+            // Snapshot liveness & face-match proof right before pausing detection loop.
             const livenessStatusPayload =
                 this.faceDetectorStatus === 'ready'
                     ? (this.livenessSpoofSuspected ? 'spoof_suspected' : (this.livenessVerified ? 'verified' : 'failed'))
                     : 'fallback';
             const livenessChallengesPayload = this.livenessCompleted.join(',');
             const livenessScorePayload = this.livenessScore;
+            const probeDescriptorPayload = this.matchedProbeDescriptor ? JSON.stringify(this.matchedProbeDescriptor) : null;
 
             if (this.faceDetectorStatus === 'ready' && livenessStatusPayload !== 'verified') {
                 this.submitError = 'Verifikasi keaslian wajah belum selesai. Ikuti instruksi gerakan wajah secara langsung.';
+                return;
+            }
+            if (this.faceDetectorStatus === 'ready' && this.faceEnrolled && this.faceMatchStatus === 'mismatch') {
+                this.submitError = 'Wajah tidak cocok dengan data wajah terdaftar akun Anda.';
                 return;
             }
 
@@ -1000,6 +1277,9 @@ function register(Alpine) {
                     formData.append('liveness_challenges', livenessChallengesPayload);
                 }
                 formData.append('liveness_score', String(livenessScorePayload));
+                if (probeDescriptorPayload) {
+                    formData.append('face_descriptor', probeDescriptorPayload);
+                }
                 formData.append('photo', captured.blob, `selfie-${action}.${captured.extension}`);
                 if (action === 'clock_in' && this.isDynamicShift && this.selectedShiftId) {
                     formData.append('shift_id', String(this.selectedShiftId));

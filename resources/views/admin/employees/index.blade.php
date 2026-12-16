@@ -179,16 +179,40 @@
                                     @endif
                                 </td>
                                 <td class="px-4 py-4">
-                                    <span @class([
-                                        'inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold',
-                                        'bg-success-soft text-success' => $emp->is_active,
-                                        'bg-danger-soft text-danger' => ! $emp->is_active,
-                                    ])>
-                                        {{ $emp->is_active ? 'Aktif' : 'Nonaktif' }}
-                                    </span>
+                                    <div class="flex flex-col items-start gap-1">
+                                        <span @class([
+                                            'inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold',
+                                            'bg-success-soft text-success' => $emp->is_active,
+                                            'bg-danger-soft text-danger' => ! $emp->is_active,
+                                        ])>
+                                            {{ $emp->is_active ? 'Aktif' : 'Nonaktif' }}
+                                        </span>
+                                        @if ($emp->hasFaceEnrolled())
+                                            <span class="inline-flex rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-bold text-primary-dark">
+                                                Wajah Terdaftar ({{ $emp->faceDescriptorsCount() }}x)
+                                            </span>
+                                        @else
+                                            <span class="inline-flex rounded-full bg-surface-muted px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                                Belum Daftar Wajah
+                                            </span>
+                                        @endif
+                                    </div>
                                 </td>
                                 <td class="px-5 py-4 text-right whitespace-nowrap">
                                     <div class="inline-flex items-center gap-2">
+                                        @if ($canManageTarget && $emp->hasFaceEnrolled())
+                                            <form
+                                                method="POST"
+                                                action="{{ route('admin.employees.reset-face', $emp) }}"
+                                                class="inline"
+                                                x-on:submit="if (!window.confirm(@js('Reset data wajah terdaftar milik ' . $emp->name . '? Karyawan perlu daftar wajah 1x lagi sebelum absen.'))) $event.preventDefault()"
+                                            >
+                                                @csrf
+                                                <button type="submit" class="min-h-[44px] rounded-xl bg-warning-soft hover:bg-warning hover:text-white px-3 py-2 text-xs font-bold text-warning transition cursor-pointer">
+                                                    Reset Wajah
+                                                </button>
+                                            </form>
+                                        @endif
                                         @if ($canManageTarget)
                                             <button
                                                 type="button"

@@ -44,6 +44,10 @@
     'clockInUrl' => $clockInRoute,
     'clockOutUrl' => $clockOutRoute,
     'midnightCheckUrl' => $midnightCheckRoute ?? null,
+    'enrollFaceUrl' => $enrollFaceRoute ?? null,
+    'faceEnrolled' => (bool) ($faceEnrolled ?? false),
+    'faceEnrolledAtLabel' => $faceEnrolledAtLabel ?? null,
+    'faceDescriptors' => $faceDescriptors ?? [],
     'csrfToken' => csrf_token(),
     'brandLogoUrl' => $brandLogoUrl ?? asset('images/logo-gayuh.png'),
     'brandLogoFallbackUrl' => $brandLogoFallbackUrl ?? asset('images/logo-gayuh.webp'),
@@ -125,6 +129,27 @@
                             class="h-5 w-auto object-contain">
                         <span class="text-[11px] font-bold text-primary-dark">Stamp GayuhNet</span>
                     </span>
+                </div>
+
+                <div x-show="!faceEnrolled" class="rounded-2xl bg-accent-soft border border-accent/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="space-y-0.5">
+                        <p class="text-xs font-bold text-primary-dark">Daftar Wajah 1 Kali (Verifikasi Pemilik Akun)</p>
+                        <p class="text-[11px] text-ink-muted leading-relaxed">
+                            Daftarkan wajah Anda <strong>cukup 1 kali</strong> agar absensi berikutnya otomatis mengenali wajah Anda dan mencegah titip absen.
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        @click="openFaceEnrollment()"
+                        :disabled="submitting || enrollingFace"
+                        class="min-h-[44px] rounded-xl bg-primary hover:bg-primary-hover px-4 py-2.5 text-xs font-bold text-white transition cursor-pointer shrink-0 disabled:opacity-50">
+                        Daftar Wajah Sekarang
+                    </button>
+                </div>
+
+                <div x-show="faceEnrolled" x-cloak class="rounded-xl bg-success-soft border border-success/25 px-3.5 py-2.5 text-xs text-success flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-bold">Wajah Terdaftar (Pencocokan 1:1 Aktif)</span>
+                    <span class="text-[11px] text-ink-muted" x-show="faceEnrolledAtLabel" x-text="'Terdaftar: ' + faceEnrolledAtLabel"></span>
                 </div>
 
                 <div x-show="sessionState === 'completed'" x-cloak class="rounded-xl bg-success-soft border border-success/25 px-4 py-3 text-xs text-success font-semibold flex flex-wrap items-center justify-between gap-2">
@@ -660,21 +685,21 @@
                     x-cloak
                     role="status"
                     aria-live="polite"
-                    :class="faceDetectorStatus === 'ready' && livenessVerified && faceDetected && faceCount === 1
+                    :class="faceDetectorStatus === 'ready' && livenessReadyForCapture
                         ? 'bg-emerald-500/95 border-emerald-300/70 text-slate-950'
-                        : (livenessWarning || faceCount > 1
+                        : (livenessWarning || enrollError || faceMatchStatus === 'mismatch' || faceCount > 1
                             ? 'bg-rose-600/95 border-rose-300/70 text-white'
                             : (faceDetectorStatus === 'fallback'
                                 ? 'bg-slate-900/90 border-amber-300/60 text-amber-200'
                                 : 'bg-slate-900/90 border-white/25 text-white'))"
                     class="inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-bold shadow-float">
                     <span
-                        x-show="faceDetectorStatus === 'loading'"
+                        x-show="faceDetectorStatus === 'loading' || enrollingFace || faceMatchStatus === 'matching'"
                         class="h-3 w-3 rounded-full border-2 border-accent border-t-transparent animate-spin"
                         aria-hidden="true"></span>
                     <span
-                        x-show="faceDetectorStatus === 'ready'"
-                        :class="livenessVerified && faceDetected && faceCount === 1 ? 'bg-slate-950' : (livenessWarning || faceCount > 1 ? 'bg-white' : 'bg-amber-400')"
+                        x-show="faceDetectorStatus === 'ready' && !enrollingFace && faceMatchStatus !== 'matching'"
+                        :class="livenessReadyForCapture ? 'bg-slate-950' : (livenessWarning || enrollError || faceMatchStatus === 'mismatch' || faceCount > 1 ? 'bg-white' : 'bg-amber-400')"
                         class="h-2.5 w-2.5 rounded-full"
                         aria-hidden="true"></span>
                     <span
@@ -687,28 +712,46 @@
                 <div
                     x-show="cameraStatus === 'ready' && faceDetectorStatus === 'ready'"
                     x-cloak
-                    class="w-full max-w-xs rounded-2xl border px-4 py-2.5 text-center shadow-float transition-colors"
-                    :class="livenessVerified && faceDetected && faceCount === 1
+                    class="pointer-events-auto w-full max-w-xs rounded-2xl border px-4 py-2.5 text-center shadow-float transition-colors"
+                    :class="livenessReadyForCapture
                         ? 'bg-emerald-950/85 border-emerald-400/70 text-emerald-100'
-                        : (livenessWarning || faceCount > 1
+                        : (livenessWarning || enrollError || faceMatchStatus === 'mismatch' || faceCount > 1
                             ? 'bg-rose-950/90 border-rose-400/70 text-rose-100'
                             : 'bg-slate-950/85 border-accent/60 text-white')">
-                    <p
-                        class="text-xs sm:text-sm font-bold leading-snug"
-                        x-text="livenessWarning || livenessInstruction"></p>
+                    <div class="flex items-center justify-center gap-2">
+                        <p
+                            class="text-xs sm:text-sm font-bold leading-snug"
+                            x-text="cameraBannerMessage"></p>
+                        <button
+                            x-show="!livenessVerified && faceHasLandmarks && !enrollingFace"
+                            type="button"
+                            @click="resetLivenessChallenge()"
+                            aria-label="Ganti gerakan verifikasi"
+                            class="rounded-lg bg-white/15 hover:bg-white/25 px-2 py-1 text-[11px] font-bold text-white transition cursor-pointer shrink-0">
+                            Ganti
+                        </button>
+                        <button
+                            x-show="faceMatchStatus === 'mismatch' || enrollError"
+                            type="button"
+                            @click="retryFaceMatch()"
+                            aria-label="Coba cocokkan wajah ulang"
+                            class="rounded-lg bg-white/20 hover:bg-white/30 px-2.5 py-1 text-[11px] font-bold text-white transition cursor-pointer shrink-0">
+                            Coba Ulang
+                        </button>
+                    </div>
                     <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
                         <div
                             class="h-full rounded-full transition-all duration-300"
-                            :class="livenessVerified ? 'bg-emerald-400' : 'bg-accent'"
-                            :style="`width: ${livenessProgressPercent}%`"></div>
+                            :class="livenessReadyForCapture ? 'bg-emerald-400' : (faceMatchStatus === 'mismatch' || enrollError ? 'bg-rose-400' : 'bg-accent')"
+                            :style="`width: ${cameraMode === 'enroll' && enrollingFace ? Math.round((enrollSamplesCollected / enrollTotalSamples) * 100) : livenessProgressPercent}%`"></div>
                     </div>
                 </div>
 
                 <div
                     x-show="cameraStatus === 'ready'"
-                    :class="faceDetectorStatus === 'ready' && livenessVerified && faceDetected && faceCount === 1
+                    :class="faceDetectorStatus === 'ready' && livenessReadyForCapture
                         ? 'border-emerald-400'
-                        : (livenessWarning || faceCount > 1 ? 'border-rose-400' : 'border-white/65')"
+                        : (livenessWarning || enrollError || faceMatchStatus === 'mismatch' || faceCount > 1 ? 'border-rose-400' : 'border-white/65')"
                     class="h-56 w-44 sm:h-64 sm:w-52 rounded-full border-2 border-dashed transition-colors duration-200"
                     aria-hidden="true"></div>
 
@@ -777,7 +820,7 @@
                     </button>
                 </div>
 
-                <div class="max-w-lg mx-auto rounded-xl bg-slate-900/85 border border-white/15 px-3.5 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+                <div x-show="cameraMode !== 'enroll'" class="max-w-lg mx-auto rounded-xl bg-slate-900/85 border border-white/15 px-3.5 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
                     <span class="font-semibold text-white truncate">{{ $user->name }} ({{ $user->employee_code }})</span>
                     <span class="font-bold tabular-nums" :class="locationAllowed ? 'text-accent' : 'text-warning'">
                         <span x-show="gpsStatus === 'loading'">Mengunci GPS...</span>
@@ -786,18 +829,23 @@
                     </span>
                 </div>
 
+                <p x-show="cameraMode === 'enroll'" x-cloak class="max-w-lg mx-auto rounded-xl bg-slate-900/85 border border-white/15 px-3.5 py-2 text-xs text-center text-white">
+                    Lakukan 1 gerakan singkat sesuai instruksi di atas. Setelah lulus, wajah Anda otomatis direkam 3 sampel dan tersimpan 1 kali.
+                </p>
+
                 <p x-show="cameraSubmitHint" x-cloak class="max-w-lg mx-auto rounded-xl bg-warning/20 border border-warning/40 px-3.5 py-2 text-xs font-semibold text-warning text-center" x-text="cameraSubmitHint"></p>
 
-                <div class="max-w-lg mx-auto grid grid-cols-3 items-center gap-3">
+                <div class="max-w-lg mx-auto grid items-center gap-3" :class="cameraMode === 'enroll' ? 'grid-cols-2' : 'grid-cols-3'">
                     <button
                         type="button"
                         @click="closeCamera()"
-                        :disabled="submitting"
+                        :disabled="submitting || enrollingFace"
                         class="min-h-[48px] rounded-2xl bg-white/15 hover:bg-white/25 border border-white/20 px-3 py-2.5 text-xs font-bold text-white transition cursor-pointer disabled:opacity-50">
                         Batal
                     </button>
 
                     <button
+                        x-show="cameraMode !== 'enroll'"
                         type="button"
                         @click="submitAttendance()"
                         :disabled="!canSubmit"
@@ -814,7 +862,7 @@
                     <button
                         type="button"
                         @click="switchCamera()"
-                        :disabled="submitting || switchingCamera || !canSwitchCamera"
+                        :disabled="submitting || enrollingFace || switchingCamera || !canSwitchCamera"
                         :class="canSwitchCamera ? 'bg-white/15 hover:bg-white/25 border-white/20 cursor-pointer' : 'bg-white/10 border-white/10 opacity-45 cursor-not-allowed'"
                         aria-label="Ganti kamera depan atau belakang"
                         class="min-h-[48px] rounded-2xl border px-3 py-2.5 text-xs font-bold text-white transition flex items-center justify-center gap-1.5 disabled:opacity-45">

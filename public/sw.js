@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'absensi-gayuhnet-v6';
+const CACHE_VERSION = 'absensi-gayuhnet-v7';
 const OFFLINE_URL = '/offline.html';
 
 const PRECACHE_ASSETS = [
@@ -92,6 +92,11 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
         caches.open(CACHE_VERSION).then(async (cache) => {
             const cached = await cache.match(request);
+
+            // Model weights under /models/ are immutable binaries; serve Cache-First to avoid re-downloading ~6MB per visit.
+            if (cached && url.pathname.startsWith('/models/')) {
+                return cached;
+            }
 
             const networkPromise = fetch(request)
                 .then((response) => {

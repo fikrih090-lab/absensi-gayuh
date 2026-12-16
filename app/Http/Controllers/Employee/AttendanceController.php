@@ -6,10 +6,12 @@ use App\Enums\AttendanceStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Employee\ClockInRequest;
 use App\Http\Requests\Employee\ClockOutRequest;
+use App\Http\Requests\Employee\EnrollFaceRequest;
 use App\Http\Requests\Employee\MidnightCheckRequest;
 use App\Models\Attendance;
 use App\Models\User;
 use App\Services\AttendanceService;
+use App\Services\FaceRecognitionService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,6 +22,7 @@ class AttendanceController extends Controller
 {
     public function __construct(
         private readonly AttendanceService $attendanceService,
+        private readonly FaceRecognitionService $faceRecognitionService,
     ) {}
 
     public function index(Request $request): View
@@ -105,6 +108,10 @@ class AttendanceController extends Controller
             'clockInRoute' => $isHrd ? route('admin.attendance.clock-in') : route('employee.attendance.clock-in'),
             'clockOutRoute' => $isHrd ? route('admin.attendance.clock-out') : route('employee.attendance.clock-out'),
             'midnightCheckRoute' => $isHrd ? route('admin.attendance.midnight-check') : route('employee.attendance.midnight-check'),
+            'enrollFaceRoute' => $isHrd ? route('admin.attendance.enroll-face') : route('employee.attendance.enroll-face'),
+            'faceEnrolled' => $user->hasFaceEnrolled(),
+            'faceEnrolledAtLabel' => $user->face_enrolled_at?->timezone(config('app.timezone', 'Asia/Jakarta'))->translatedFormat('d M Y, H:i'),
+            'faceDescriptors' => $user->hasFaceEnrolled() ? $user->face_descriptors : [],
             'historyRoute' => $isHrd ? route('admin.attendance.history') : route('employee.attendance.history'),
             'brandLogoUrl' => asset('images/logo-gayuh.png'),
             'brandLogoFallbackUrl' => asset('images/logo-gayuh.webp'),
@@ -128,6 +135,7 @@ class AttendanceController extends Controller
             livenessStatus: $request->validated('liveness_status'),
             livenessChallenges: $request->validated('liveness_challenges'),
             livenessScore: $request->filled('liveness_score') ? (int) $request->validated('liveness_score') : null,
+            faceDescriptor: $request->validated('face_descriptor'),
         );
 
         $now = CarbonImmutable::now(config('app.timezone', 'Asia/Jakarta'));
@@ -178,6 +186,7 @@ class AttendanceController extends Controller
             livenessStatus: $request->validated('liveness_status'),
             livenessChallenges: $request->validated('liveness_challenges'),
             livenessScore: $request->filled('liveness_score') ? (int) $request->validated('liveness_score') : null,
+            faceDescriptor: $request->validated('face_descriptor'),
         );
 
         $clockOutAt = $attendance->resolvedClockOutAt();
@@ -223,6 +232,7 @@ class AttendanceController extends Controller
             livenessStatus: $request->validated('liveness_status'),
             livenessChallenges: $request->validated('liveness_challenges'),
             livenessScore: $request->filled('liveness_score') ? (int) $request->validated('liveness_score') : null,
+            faceDescriptor: $request->validated('face_descriptor'),
         );
 
         $recordedAt = $slot === 2 ? $attendance->midnight_check_2_at : $attendance->midnight_check_1_at;
@@ -250,6 +260,31 @@ class AttendanceController extends Controller
                 'shift_name' => $attendance->shift?->name,
                 'photo_url' => $photoUrl,
                 'midnight_checkpoints' => $this->buildMidnightCheckpointPayload($request->user(), $attendance),
+            ],
+        ], 201);
+    }
+
+    public function enrollFace(EnrollFaceRequest $request): JsonResponse
+    {
+        $this->attendanceService->validateLivenessPayload(
+            $request->validated('liveness_status'),
+            $request->validated('liveness_challenges'),
+            (int) $request->validated('liveness_score')
+        );
+
+        $updated = $this->faceRecognitionService->enroll(
+            user: $request->user(),
+            rawDescriptors: $request->validated('descriptors'),
+            actor: $request->user(),
+        );
+
+        return response()->json([
+            'message' => 'Data wajah berhasil didaftarkan (1 kali). Absensi berikutnya otomatis mencocokkan wajah Anda.',
+            'data' => [
+                'face_enrolled' => true,
+                'samples_count' => $updated->faceDescriptorsCount(),
+                'enrolled_at' => $updated->face_enrolled_at?->timezone(config('app.timezone', 'Asia/Jakarta'))->translatedFormat('d M Y, H:i'),
+                'descriptors' => $updated->face_descriptors ?? [],
             ],
         ], 201);
     }
