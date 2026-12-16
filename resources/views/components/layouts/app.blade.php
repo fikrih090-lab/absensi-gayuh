@@ -33,8 +33,8 @@ $navItems[] = ['label' => 'Absensi Saya', 'route' => 'admin.attendance.self', 'a
 $navItems = array_merge($navItems, [
 ['label' => 'Karyawan', 'route' => 'admin.employees.index', 'active' => 'admin.employees.*', 'icon' => 'users'],
 ['label' => 'Lokasi Kantor', 'route' => 'admin.offices.index', 'active' => 'admin.offices.*', 'icon' => 'map-pin'],
-['label' => 'Lembur', 'route' => 'admin.overtimes.index', 'active' => 'admin.overtimes.*', 'icon' => 'clock', 'badge' => $pendingOvertimesCount],
-['label' => 'Jadwal Shift', 'route' => 'admin.schedules.index', 'active' => 'admin.schedules.*', 'icon' => 'calendar'],
+['label' => 'Master Shift', 'route' => 'admin.shifts.index', 'active' => 'admin.shifts.*', 'icon' => 'clock'],
+['label' => 'Lembur', 'route' => 'admin.overtimes.index', 'active' => 'admin.overtimes.*', 'icon' => 'calendar', 'badge' => $pendingOvertimesCount],
 ['label' => 'Manajemen Cuti', 'route' => 'admin.leaves.index', 'active' => 'admin.leaves.*', 'icon' => 'check-circle', 'badge' => $pendingCount],
 ['label' => 'Denda & Pelanggaran', 'route' => 'admin.penalties.index', 'active' => 'admin.penalties.*', 'icon' => 'banknote', 'badge' => $activePenaltiesCount],
 ['label' => 'Rekap Laporan', 'route' => 'admin.reports.index', 'active' => 'admin.reports.*', 'icon' => 'file-text'],
@@ -601,9 +601,9 @@ $navItems[] = ['label' => 'Rekap Payroll', 'route' => 'admin.reports.index', 'ac
                     <x-nav-icon name="map-pin" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
                     <span>Lokasi Kantor &amp; Geofence</span>
                 </a>
-                <a href="{{ route('admin.schedules.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
-                    <x-nav-icon name="calendar" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
-                    <span>Jadwal Shift Karyawan</span>
+                <a href="{{ route('admin.shifts.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
+                    <x-nav-icon name="clock" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
+                    <span>Master Shift</span>
                 </a>
                 <a href="{{ route('admin.telegram.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
                     <x-nav-icon name="send" class="h-5 w-5 text-accent-strong" aria-hidden="true" />

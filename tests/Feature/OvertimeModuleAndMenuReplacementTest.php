@@ -340,7 +340,7 @@ class OvertimeModuleAndMenuReplacementTest extends TestCase
         $this->actingAs($other)->get(route('media.overtime', $overtime))->assertForbidden();
     }
 
-    public function test_master_shift_menu_is_replaced_with_lembur_in_navigation_and_staff_sees_lembur(): void
+    public function test_jadwal_shift_menu_is_replaced_with_lembur_while_master_shift_remains_in_navigation(): void
     {
         $admin = User::factory()->admin()->create(['default_office_id' => $this->office->id]);
         $hrd = User::factory()->hrd()->create(['default_office_id' => $this->office->id]);
@@ -351,8 +351,11 @@ class OvertimeModuleAndMenuReplacementTest extends TestCase
             $this->actingAs($manager)
                 ->get(route('admin.overtimes.index'))
                 ->assertOk()
+                ->assertSee(route('admin.shifts.index'))
+                ->assertSee('Master Shift')
                 ->assertSee(route('admin.overtimes.index'))
-                ->assertDontSee('Master Shift');
+                ->assertSee('Lembur')
+                ->assertDontSee('Jadwal Shift');
         }
 
         foreach ([$employee, $finance] as $staff) {
