@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Attendance;
 use App\Models\AttendancePenalty;
 use App\Models\LeaveRequest;
+use App\Models\OvertimeRequest;
 use Illuminate\Support\Facades\Cache;
 
 class AdminBadgeService
@@ -16,12 +17,12 @@ class AdminBadgeService
     /**
      * Request-scoped memoization avoids hitting the database cache store twice on dashboard loads.
      *
-     * @var array{pending: int, flagged: int, missing_clock_out: int, active_penalties: int}|null
+     * @var array{pending: int, pending_overtimes: int, flagged: int, missing_clock_out: int, active_penalties: int}|null
      */
     private ?array $resolved = null;
 
     /**
-     * @return array{pending: int, flagged: int, missing_clock_out: int, active_penalties: int}
+     * @return array{pending: int, pending_overtimes: int, flagged: int, missing_clock_out: int, active_penalties: int}
      */
     public function get(): array
     {
@@ -34,6 +35,7 @@ class AdminBadgeService
 
             return [
                 'pending' => LeaveRequest::query()->pending()->count(),
+                'pending_overtimes' => OvertimeRequest::query()->pending()->count(),
                 'flagged' => Attendance::query()
                     ->flagged()
                     ->where('work_date', '>=', $now->copy()->subDays(7)->toDateString())

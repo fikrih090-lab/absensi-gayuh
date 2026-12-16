@@ -25,9 +25,11 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
 {
     /**
      * @param  EloquentBuilder<Attendance>  $detailQuery
+     * @param  array<string, int>  $overtimeByUserDate
      */
     public function __construct(
         private readonly EloquentBuilder $detailQuery,
+        private readonly array $overtimeByUserDate = [],
     ) {}
 
     public function title(): string
@@ -72,6 +74,7 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
             'Potong Cuti (Hari)',
             'Flag Anomali',
             'Alasan Flag',
+            'Lembur Disetujui',
         ];
     }
 
@@ -113,6 +116,12 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
             $midnight2Label = 'Belum Diisi';
         }
 
+        $overtimeKey = $row->user_id.'|'.$row->work_date->toDateString();
+        $overtimeMinutes = max($row->approvedOvertimeMinutes(), (int) ($this->overtimeByUserDate[$overtimeKey] ?? 0));
+        $overtimeLabel = $overtimeMinutes > 0
+            ? sprintf('%dj %dm', intdiv($overtimeMinutes, 60), $overtimeMinutes % 60)
+            : '-';
+
         return [
             $row->work_date->format('Y-m-d'),
             $row->user?->employee_code ?? '-',
@@ -135,6 +144,7 @@ class AttendanceDailyDetailSheet implements FromQuery, ShouldAutoSize, WithCusto
             $leaveDeductionDays,
             $row->is_flagged ? 'YA' : 'TIDAK',
             $row->flag_reason ?? ($row->notes ?? '-'),
+            $overtimeLabel,
         ];
     }
 

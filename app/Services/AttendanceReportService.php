@@ -4,9 +4,11 @@ namespace App\Services;
 
 use App\Enums\AttendanceStatus;
 use App\Enums\LeaveType;
+use App\Enums\OvertimeStatus;
 use App\Models\Attendance;
 use App\Models\AttendancePenalty;
 use App\Models\LeaveRequest;
+use App\Models\OvertimeRequest;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -39,6 +41,9 @@ class AttendanceReportService
                 'penalties' => fn ($q) => $q
                     ->where('is_waived', false)
                     ->select(['id', 'attendance_id', 'amount', 'leave_deduction_days', 'penalty_type']),
+                'overtimeRequests' => fn ($q) => $q
+                    ->where('status', OvertimeStatus::Approved)
+                    ->select(['id', 'attendance_id', 'user_id', 'overtime_date', 'requested_minutes', 'approved_minutes', 'status']),
             ])
             ->betweenDates($startDate, $endDate)
             ->orderBy('work_date')
@@ -63,6 +68,7 @@ class AttendanceReportService
      *     start_date: CarbonImmutable,
      *     end_date: CarbonImmutable,
      *     summary_rows: Collection<int, array<string, mixed>>,
+     *     overtime_summary_rows: Collection<int, array<string, mixed>>,
      *     detail_rows: Collection<int, Attendance>,
      *     totals: array<string, int|float|string>
      * }
@@ -112,11 +118,25 @@ class AttendanceReportService
             ->get()
             ->keyBy('user_id');
 
+        $overtimesByUser = OvertimeRequest::query()
+            ->approved()
+            ->whereIn('user_id', $userIds)
+            ->whereBetween('overtime_date', [$startStr, $endStr])
+            ->select(
+                'user_id',
+                DB::raw('COUNT(*) as overtime_count'),
+                DB::raw('SUM(COALESCE(approved_minutes, requested_minutes)) as total_overtime_minutes')
+            )
+            ->groupBy('user_id')
+            ->get()
+            ->keyBy('user_id');
+
         $summaryRows = $users->map(fn (User $user): array => $this->buildUserSummaryRow(
             user: $user,
             userAttendances: $attendancesByUser->get($user->id, collect()),
             userLeaves: $approvedLeaves->get($user->id, collect()),
             penaltyMetric: $penaltiesByUser->get($user->id),
+            overtimeMetric: $overtimesByUser->get($user->id),
             startDate: $startDate,
             endDate: $endDate,
         ));
@@ -127,6 +147,18 @@ class AttendanceReportService
 
         $summaryRows = $summaryRows->values();
 
+        $overtimeSummaryRows = $summaryRows
+            ->map(static fn (array $row): array => [
+                'user_id' => $row['user_id'],
+                'employee_code' => $row['employee_code'],
+                'name' => $row['name'],
+                'division' => $row['division'],
+                'overtime_count' => $row['overtime_count'],
+                'total_overtime_minutes' => $row['total_overtime_minutes'],
+                'formatted_overtime_hours' => $row['formatted_overtime_hours'],
+            ])
+            ->values();
+
         $detailRows = $includeDetails
             ? $this->detailQuery($startDate, $endDate, $division, $userId, $onlyMissingClockOut)->get()
             : collect();
@@ -135,9 +167,40 @@ class AttendanceReportService
             'start_date' => $startDate,
             'end_date' => $endDate,
             'summary_rows' => $summaryRows,
+            'overtime_summary_rows' => $overtimeSummaryRows,
+            'overtime_by_user_date' => $includeDetails
+                ? $this->buildApprovedOvertimeByUserDate($startStr, $endStr, $userIds)
+                : [],
             'detail_rows' => $detailRows,
             'totals' => $this->buildTotals($summaryRows),
         ];
+    }
+
+    /**
+     * Map approved overtime minutes by "user_id|YYYY-MM-DD" for quick daily log lookup without N+1 queries.
+     *
+     * @param  Collection<int, int>  $userIds
+     * @return array<string, int>
+     */
+    public function buildApprovedOvertimeByUserDate(string $startStr, string $endStr, Collection $userIds): array
+    {
+        if ($userIds->isEmpty()) {
+            return [];
+        }
+
+        $rows = OvertimeRequest::query()
+            ->approved()
+            ->whereIn('user_id', $userIds)
+            ->whereBetween('overtime_date', [$startStr, $endStr])
+            ->get(['user_id', 'overtime_date', 'requested_minutes', 'approved_minutes', 'status']);
+
+        $map = [];
+        foreach ($rows as $row) {
+            $key = $row->user_id.'|'.$row->overtime_date->toDateString();
+            $map[$key] = ($map[$key] ?? 0) + $row->effectiveMinutes();
+        }
+
+        return $map;
     }
 
     /**
@@ -171,6 +234,7 @@ class AttendanceReportService
         Collection $userAttendances,
         Collection $userLeaves,
         ?object $penaltyMetric,
+        ?object $overtimeMetric,
         CarbonImmutable $startDate,
         CarbonImmutable $endDate
     ): array {
@@ -185,6 +249,8 @@ class AttendanceReportService
         $totalWorkMinutes = (int) $userAttendances->sum(fn (Attendance $att): int => $att->workDurationMinutes() ?? 0);
         $totalPenaltyAmount = (float) ($penaltyMetric->total_penalty ?? 0);
         $leaveDeductionDays = (int) ($penaltyMetric->total_leave_deduction_days ?? 0);
+        $overtimeCount = (int) ($overtimeMetric->overtime_count ?? 0);
+        $overtimeMinutes = (int) ($overtimeMetric->total_overtime_minutes ?? 0);
 
         return [
             'user_id' => $user->id,
@@ -202,6 +268,9 @@ class AttendanceReportService
             'absent' => $alphaCount,
             'total_work_minutes' => $totalWorkMinutes,
             'formatted_work_hours' => sprintf('%dj %dm', intdiv($totalWorkMinutes, 60), $totalWorkMinutes % 60),
+            'overtime_count' => $overtimeCount,
+            'total_overtime_minutes' => $overtimeMinutes,
+            'formatted_overtime_hours' => sprintf('%dj %dm', intdiv($overtimeMinutes, 60), $overtimeMinutes % 60),
             'missing_clock_out' => $userAttendances
                 ->filter(fn (Attendance $att): bool => $att->isEffectivelyMissingClockOut())
                 ->count(),
@@ -219,6 +288,7 @@ class AttendanceReportService
     private function buildTotals(Collection $summaryRows): array
     {
         $grandWorkMinutes = (int) $summaryRows->sum('total_work_minutes');
+        $grandOvertimeMinutes = (int) $summaryRows->sum('total_overtime_minutes');
         $grandPenaltyAmount = (float) $summaryRows->sum('total_penalty_amount');
 
         return [
@@ -227,6 +297,9 @@ class AttendanceReportService
             'late' => (int) $summaryRows->sum('late'),
             'late_minutes' => (int) $summaryRows->sum('total_late_minutes'),
             'leave_days' => (int) ($summaryRows->sum('sakit') + $summaryRows->sum('izin') + $summaryRows->sum('cuti')),
+            'overtime_count' => (int) $summaryRows->sum('overtime_count'),
+            'overtime_minutes' => $grandOvertimeMinutes,
+            'formatted_overtime_hours' => sprintf('%dj %dm', intdiv($grandOvertimeMinutes, 60), $grandOvertimeMinutes % 60),
             'missing_clock_out' => (int) $summaryRows->sum('missing_clock_out'),
             'penalty_amount' => $grandPenaltyAmount,
             'formatted_penalty' => 'Rp '.number_format($grandPenaltyAmount, 0, ',', '.'),

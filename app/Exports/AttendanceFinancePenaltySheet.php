@@ -22,7 +22,7 @@ class AttendanceFinancePenaltySheet implements FromArray, ShouldAutoSize, WithHe
 
     public function title(): string
     {
-        return 'Rekap Denda & Telat';
+        return 'Rekap Denda & Lembur';
     }
 
     /**
@@ -36,6 +36,8 @@ class AttendanceFinancePenaltySheet implements FromArray, ShouldAutoSize, WithHe
             'Divisi',
             'Jumlah Telat (Kali)',
             'Total Telat (Menit)',
+            'Lembur (Kali)',
+            'Total Lembur',
             'Total Denda (Rp)',
         ];
     }
@@ -51,6 +53,8 @@ class AttendanceFinancePenaltySheet implements FromArray, ShouldAutoSize, WithHe
             $row['division'],
             (int) ($row['late'] ?? 0),
             (int) ($row['total_late_minutes'] ?? 0),
+            (int) ($row['overtime_count'] ?? 0),
+            $row['formatted_overtime_hours'] ?? '0j 0m',
             (int) round((float) ($row['total_penalty_amount'] ?? 0)),
         ])->all();
     }

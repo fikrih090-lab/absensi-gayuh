@@ -26,6 +26,7 @@ class AppServiceProvider extends ServiceProvider
             if ($user === null || ! $user->isManagement()) {
                 $view->with([
                     'pendingLeavesBadge' => 0,
+                    'pendingOvertimesBadge' => 0,
                     'flaggedBadge' => 0,
                     'activePenaltiesBadge' => 0,
                     'notificationBellItems' => $notifications['items'],
@@ -39,6 +40,7 @@ class AppServiceProvider extends ServiceProvider
 
             $view->with([
                 'pendingLeavesBadge' => $badges['pending'],
+                'pendingOvertimesBadge' => $badges['pending_overtimes'],
                 'flaggedBadge' => $badges['flagged'],
                 'activePenaltiesBadge' => $badges['active_penalties'],
                 'notificationBellItems' => $notifications['items'],

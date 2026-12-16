@@ -3,9 +3,11 @@
 namespace App\Services;
 
 use App\Enums\LeaveStatus;
+use App\Enums\OvertimeStatus;
 use App\Models\Attendance;
 use App\Models\AttendancePenalty;
 use App\Models\LeaveRequest;
+use App\Models\OvertimeRequest;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
@@ -130,6 +132,25 @@ class NotificationBellService
             ];
         }
 
+        $pendingOvertimes = OvertimeRequest::query()
+            ->with('user:id,name,division')
+            ->pending()
+            ->latest()
+            ->limit(3)
+            ->get();
+
+        foreach ($pendingOvertimes as $overtime) {
+            $items[] = [
+                'id' => 'overtime-pending-'.$overtime->id,
+                'category' => 'Persetujuan Lembur',
+                'title' => ($overtime->user?->name ?? 'Karyawan').' mengajukan Lembur ('.$overtime->formattedDuration().')',
+                'description' => ($overtime->user?->division ?? '-').' · '.$overtime->overtime_date->format('d M Y').' ('.$overtime->formattedTimeRange().')',
+                'time_label' => $overtime->created_at?->diffForHumans() ?? 'Baru saja',
+                'tone' => 'warning',
+                'url' => route('admin.overtimes.index'),
+            ];
+        }
+
         $flaggedAttendances = Attendance::query()
             ->with('user:id,name,division')
             ->flagged()
@@ -229,6 +250,30 @@ class NotificationBellService
                 'time_label' => $leave->updated_at?->diffForHumans() ?? 'Baru saja',
                 'tone' => $tone,
                 'url' => route('employee.leaves.index'),
+            ];
+        }
+
+        $recentOvertimes = $user->overtimeRequests()
+            ->where('updated_at', '>=', $now->subDays(14))
+            ->latest('updated_at')
+            ->limit(2)
+            ->get();
+
+        foreach ($recentOvertimes as $overtime) {
+            $tone = match ($overtime->status) {
+                OvertimeStatus::Approved => 'success',
+                OvertimeStatus::Rejected => 'danger',
+                default => 'warning',
+            };
+
+            $items[] = [
+                'id' => 'emp-overtime-'.$overtime->id.'-'.$overtime->status->value,
+                'category' => 'Pengajuan Lembur',
+                'title' => 'Lembur '.$overtime->overtime_date->format('d M').': '.$overtime->status->label(),
+                'description' => $overtime->formattedTimeRange().' ('.$overtime->formattedDuration().')',
+                'time_label' => $overtime->updated_at?->diffForHumans() ?? 'Baru saja',
+                'tone' => $tone,
+                'url' => route('employee.overtimes.index'),
             ];
         }
 

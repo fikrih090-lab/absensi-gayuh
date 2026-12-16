@@ -170,6 +170,39 @@ class Attendance extends Model
     }
 
     /**
+     * @return HasMany<OvertimeRequest, $this>
+     */
+    public function overtimeRequests(): HasMany
+    {
+        return $this->hasMany(OvertimeRequest::class, 'attendance_id');
+    }
+
+    public function approvedOvertimeMinutes(): int
+    {
+        if ($this->relationLoaded('overtimeRequests')) {
+            return (int) $this->overtimeRequests->sum(fn (OvertimeRequest $row): int => $row->effectiveMinutes());
+        }
+
+        return (int) $this->overtimeRequests()
+            ->approved()
+            ->get(['requested_minutes', 'approved_minutes', 'status'])
+            ->sum(fn (OvertimeRequest $row): int => $row->effectiveMinutes());
+    }
+
+    public function formattedApprovedOvertime(): ?string
+    {
+        $minutes = $this->approvedOvertimeMinutes();
+        if ($minutes <= 0) {
+            return null;
+        }
+
+        $hours = intdiv($minutes, 60);
+        $mins = $minutes % 60;
+
+        return sprintf('%dj %dm', $hours, $mins);
+    }
+
+    /**
      * Resolve check-out timestamp from the dedicated attendance_checkouts table first, falling back to legacy column.
      */
     public function resolvedClockOutAt(): ?CarbonInterface

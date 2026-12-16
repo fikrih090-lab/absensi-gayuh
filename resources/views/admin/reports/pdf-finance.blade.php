@@ -243,35 +243,41 @@
 
     <table class="kpi-table">
         <tr>
-            <td class="kpi-box" style="width: 30%;">
+            <td class="kpi-box" style="width: 22%;">
                 <div class="kpi-label">Total Karyawan</div>
                 <div class="kpi-val">{{ $report['totals']['employees'] }}</div>
-                <div class="kpi-sub">Terdata pada periode filter</div>
+                <div class="kpi-sub">Terdata pada filter</div>
             </td>
-            <td class="kpi-box" style="width: 35%;">
+            <td class="kpi-box" style="width: 26%;">
                 <div class="kpi-label">Total Keterlambatan</div>
                 <div class="kpi-val">{{ $report['totals']['late'] }} kali</div>
-                <div class="kpi-sub">Akumulasi {{ $report['totals']['late_minutes'] }} menit telat</div>
+                <div class="kpi-sub">{{ $report['totals']['late_minutes'] }} menit telat</div>
             </td>
-            <td class="kpi-box kpi-box-danger" style="width: 35%;">
+            <td class="kpi-box" style="width: 26%;">
+                <div class="kpi-label">Total Lembur</div>
+                <div class="kpi-val">{{ $report['totals']['formatted_overtime_hours'] ?? '0j 0m' }}</div>
+                <div class="kpi-sub">{{ $report['totals']['overtime_count'] ?? 0 }} pengajuan disetujui</div>
+            </td>
+            <td class="kpi-box kpi-box-danger" style="width: 26%;">
                 <div class="kpi-label">Total Denda Aktif</div>
                 <div class="kpi-val kpi-val-danger">{{ $report['totals']['formatted_penalty'] }}</div>
-                <div class="kpi-sub">Denda aktif untuk pemotongan payroll</div>
+                <div class="kpi-sub">Pemotongan payroll</div>
             </td>
         </tr>
     </table>
 
-    <h2>Rincian Keterlambatan &amp; Denda per Karyawan</h2>
+    <h2>Rincian Keterlambatan, Lembur &amp; Denda per Karyawan</h2>
     <table class="data">
         <thead>
             <tr>
-                <th class="text-center" style="width: 6%;">No</th>
-                <th style="width: 15%;">Kode</th>
-                <th style="width: 27%;">Nama Karyawan</th>
-                <th style="width: 16%;">Divisi</th>
-                <th class="text-center" style="width: 11%;">Jumlah Telat</th>
-                <th class="text-center" style="width: 11%;">Menit Telat</th>
-                <th class="text-right" style="width: 14%;">Total Denda (Rp)</th>
+                <th class="text-center" style="width: 5%;">No</th>
+                <th style="width: 13%;">Kode</th>
+                <th style="width: 23%;">Nama Karyawan</th>
+                <th style="width: 14%;">Divisi</th>
+                <th class="text-center" style="width: 10%;">Jumlah Telat</th>
+                <th class="text-center" style="width: 10%;">Menit Telat</th>
+                <th class="text-center" style="width: 12%;">Total Lembur</th>
+                <th class="text-right" style="width: 13%;">Total Denda (Rp)</th>
             </tr>
         </thead>
         <tbody>
@@ -287,13 +293,19 @@
                 <td class="text-center {{ ($row['total_late_minutes'] ?? 0) > 0 ? '' : 'muted' }}">
                     {{ $row['total_late_minutes'] }} mnt
                 </td>
+                <td class="text-center {{ ($row['total_overtime_minutes'] ?? 0) > 0 ? '' : 'muted' }}">
+                    <strong>{{ $row['formatted_overtime_hours'] ?? '0j 0m' }}</strong>
+                    @if (($row['overtime_count'] ?? 0) > 0)
+                    ({{ $row['overtime_count'] }}x)
+                    @endif
+                </td>
                 <td class="text-right {{ ($row['total_penalty_amount'] ?? 0) > 0 ? 'penalty-highlight' : 'muted' }}">
                     {{ $row['formatted_penalty'] }}
                 </td>
             </tr>
             @empty
             <tr>
-                <td colspan="7" class="text-center muted">Tidak ada data karyawan pada periode dan filter ini.</td>
+                <td colspan="8" class="text-center muted">Tidak ada data karyawan pada periode dan filter ini.</td>
             </tr>
             @endforelse
         </tbody>
@@ -303,6 +315,7 @@
                 <td colspan="4" class="text-right">TOTAL KESELURUHAN</td>
                 <td class="text-center">{{ $report['totals']['late'] }}x</td>
                 <td class="text-center">{{ $report['totals']['late_minutes'] }} mnt</td>
+                <td class="text-center">{{ $report['totals']['formatted_overtime_hours'] ?? '0j 0m' }} ({{ $report['totals']['overtime_count'] ?? 0 }}x)</td>
                 <td class="text-right penalty-highlight">{{ $report['totals']['formatted_penalty'] }}</td>
             </tr>
         </tfoot>
@@ -310,7 +323,7 @@
     </table>
 
     <div class="note-box">
-        <strong>Catatan:</strong> Laporan ini khusus menyajikan ringkasan jumlah keterlambatan dan total denda aktif untuk kebutuhan proses payroll oleh Admin Finance. Denda yang berstatus dibebaskan (waived) oleh manajemen tidak dihitung dalam total denda di atas.
+        <strong>Catatan:</strong> Laporan ini khusus menyajikan ringkasan jumlah keterlambatan, total lembur disetujui, dan total denda aktif untuk kebutuhan proses payroll oleh Admin Finance. Denda yang berstatus dibebaskan (waived) oleh manajemen tidak dihitung dalam total denda di atas.
     </div>
 
     <table class="sig-table">

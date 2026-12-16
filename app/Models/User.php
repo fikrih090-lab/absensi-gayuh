@@ -142,6 +142,14 @@ class User extends Authenticatable
         return $this->hasMany(LeaveRequest::class, 'approved_by');
     }
 
+    /**
+     * @return HasMany<OvertimeRequest, $this>
+     */
+    public function overtimeRequests(): HasMany
+    {
+        return $this->hasMany(OvertimeRequest::class);
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === UserRole::Admin;

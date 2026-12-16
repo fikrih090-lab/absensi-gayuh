@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Admin\EmployeeController as AdminEmployeeController;
 use App\Http\Controllers\Admin\LeaveApprovalController as AdminLeaveApprovalController;
 use App\Http\Controllers\Admin\OfficeLocationController as AdminOfficeLocationController;
+use App\Http\Controllers\Admin\OvertimeController as AdminOvertimeController;
 use App\Http\Controllers\Admin\PenaltyController as AdminPenaltyController;
 use App\Http\Controllers\Admin\ReportController as AdminReportController;
 use App\Http\Controllers\Admin\ShiftController as AdminShiftController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Employee\AttendanceController as EmployeeAttendanceController;
 use App\Http\Controllers\Employee\DashboardController as EmployeeDashboardController;
 use App\Http\Controllers\Employee\LeaveRequestController as EmployeeLeaveRequestController;
+use App\Http\Controllers\Employee\OvertimeController as EmployeeOvertimeController;
 use App\Http\Controllers\Employee\PenaltyController as EmployeePenaltyController;
 use App\Http\Controllers\MediaController;
 use Illuminate\Http\Request;
@@ -72,6 +74,15 @@ Route::middleware(['auth', 'active'])->group(function (): void {
 
     Route::get('/media/lampiran/{leaveRequest}', [MediaController::class, 'leaveAttachment'])
         ->name('media.leave');
+
+    Route::get('/media/lembur/{overtimeRequest}', [MediaController::class, 'overtimeAttachment'])
+        ->name('media.overtime');
+
+    // Any active authenticated role (Employee, Intern, Admin Finance, HRD, Admin) can submit overtime requests.
+    Route::get('/lembur', [EmployeeOvertimeController::class, 'index'])->name('employee.overtimes.index');
+    Route::post('/lembur', [EmployeeOvertimeController::class, 'store'])
+        ->middleware('throttle:15,1')
+        ->name('employee.overtimes.store');
 
     Route::middleware('role:employee,intern,admin_finance')->group(function (): void {
         Route::get('/cuti', [EmployeeLeaveRequestController::class, 'index'])->name('employee.leaves.index');
@@ -134,6 +145,17 @@ Route::middleware(['auth', 'active'])->group(function (): void {
             Route::post('/shift', [AdminShiftController::class, 'store'])->name('shifts.store');
             Route::put('/shift/{shift}', [AdminShiftController::class, 'update'])->name('shifts.update');
             Route::delete('/shift/{shift}', [AdminShiftController::class, 'destroy'])->name('shifts.destroy');
+
+            Route::get('/lembur', [AdminOvertimeController::class, 'index'])->name('overtimes.index');
+            Route::post('/lembur/ajukan', [AdminOvertimeController::class, 'storeSelf'])
+                ->middleware('throttle:15,1')
+                ->name('overtimes.store-self');
+            Route::post('/lembur/catat', [AdminOvertimeController::class, 'storeDirect'])
+                ->middleware('throttle:15,1')
+                ->name('overtimes.store-direct');
+            Route::post('/lembur/{overtimeRequest}/approve', [AdminOvertimeController::class, 'approve'])->name('overtimes.approve');
+            Route::post('/lembur/{overtimeRequest}/reject', [AdminOvertimeController::class, 'reject'])->name('overtimes.reject');
+            Route::delete('/lembur/{overtimeRequest}', [AdminOvertimeController::class, 'destroy'])->name('overtimes.destroy');
 
             Route::get('/jadwal-shift', [AdminShiftScheduleController::class, 'index'])->name('schedules.index');
             Route::post('/jadwal-shift', [AdminShiftScheduleController::class, 'store'])->name('schedules.store');

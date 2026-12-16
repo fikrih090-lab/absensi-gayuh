@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Attendance;
 use App\Models\LeaveRequest;
+use App\Models\OvertimeRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -42,6 +43,17 @@ class MediaController extends Controller
         }
 
         return $this->streamPrivateOrLegacyPublic($leaveRequest->attachment_path);
+    }
+
+    public function overtimeAttachment(Request $request, OvertimeRequest $overtimeRequest): StreamedResponse
+    {
+        $user = $request->user();
+
+        if ($user === null || (! $user->isManagement() && $overtimeRequest->user_id !== $user->id)) {
+            abort(403, 'Anda tidak memiliki izin mengakses lampiran lembur ini.');
+        }
+
+        return $this->streamPrivateOrLegacyPublic($overtimeRequest->attachment_path);
     }
 
     private function streamPrivateOrLegacyPublic(?string $path): StreamedResponse

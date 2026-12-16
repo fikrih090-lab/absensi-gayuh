@@ -143,6 +143,7 @@ class AdminFinanceRoleAndPayrollAccessTest extends TestCase
             ->assertSee('Rekap Payroll')
             ->assertSee('Jumlah Telat')
             ->assertSee('Total Menit Telat')
+            ->assertSee('Total Lembur')
             ->assertSee('Total Denda (Rp)')
             ->assertSee('Export Excel Payroll (.xlsx)')
             ->assertSee('Export PDF Payroll')
@@ -219,6 +220,7 @@ class AdminFinanceRoleAndPayrollAccessTest extends TestCase
         $this->assertStringContainsString('GAYUHNET', $renderedPdfHtml);
         $this->assertStringContainsString('REKAPITULASI DENDA', $renderedPdfHtml);
         $this->assertStringContainsString('Jumlah Telat', $renderedPdfHtml);
+        $this->assertStringContainsString('Total Lembur', $renderedPdfHtml);
         $this->assertStringContainsString('Total Denda (Rp)', $renderedPdfHtml);
         $this->assertStringContainsString('TOTAL KESELURUHAN', $renderedPdfHtml);
         $this->assertStringNotContainsString('Dinas Luar', $renderedPdfHtml);
@@ -321,7 +323,7 @@ class AdminFinanceRoleAndPayrollAccessTest extends TestCase
         $this->assertCount(1, $financeSheets);
         $this->assertInstanceOf(AttendanceFinancePenaltySheet::class, $financeSheets[0]);
         $this->assertSame(
-            ['Kode Karyawan', 'Nama Karyawan', 'Divisi', 'Jumlah Telat (Kali)', 'Total Telat (Menit)', 'Total Denda (Rp)'],
+            ['Kode Karyawan', 'Nama Karyawan', 'Divisi', 'Jumlah Telat (Kali)', 'Total Telat (Menit)', 'Lembur (Kali)', 'Total Lembur', 'Total Denda (Rp)'],
             $financeSheets[0]->headings()
         );
 

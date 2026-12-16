@@ -13,6 +13,8 @@ class AttendanceReportExport implements Export, WithMultipleSheets
     /**
      * @param  Collection<int, array<string, mixed>>  $summaryRows
      * @param  Builder<Attendance>|null  $detailQuery
+     * @param  Collection<int, array<string, mixed>>|null  $overtimeSummaryRows
+     * @param  array<string, int>  $overtimeByUserDate
      */
     public function __construct(
         private readonly Collection $summaryRows,
@@ -20,6 +22,8 @@ class AttendanceReportExport implements Export, WithMultipleSheets
         private readonly bool $includePayrollSummary = true,
         private readonly bool $includeDailyDetails = true,
         private readonly bool $financePenaltyOnly = false,
+        private readonly ?Collection $overtimeSummaryRows = null,
+        private readonly array $overtimeByUserDate = [],
     ) {}
 
     /**
@@ -33,10 +37,12 @@ class AttendanceReportExport implements Export, WithMultipleSheets
             $sheets[] = $this->financePenaltyOnly
                 ? new AttendanceFinancePenaltySheet($this->summaryRows)
                 : new AttendancePayrollSummarySheet($this->summaryRows);
+        } elseif ($this->overtimeSummaryRows !== null) {
+            $sheets[] = new AttendanceOvertimeSummarySheet($this->overtimeSummaryRows);
         }
 
         if ($this->includeDailyDetails && $this->detailQuery !== null) {
-            $sheets[] = new AttendanceDailyDetailSheet($this->detailQuery);
+            $sheets[] = new AttendanceDailyDetailSheet($this->detailQuery, $this->overtimeByUserDate);
         }
 
         return $sheets;

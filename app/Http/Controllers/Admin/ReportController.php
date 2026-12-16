@@ -59,6 +59,14 @@ class ReportController extends Controller
                 ->withQueryString()
             : new LengthAwarePaginator([], 0, 25);
 
+        $overtimeByUserDate = $canViewLogs
+            ? $this->reportService->buildApprovedOvertimeByUserDate(
+                $startDate->toDateString(),
+                $endDate->toDateString(),
+                $detailRows->getCollection()->pluck('user_id')->filter()->unique()->values()
+            )
+            : [];
+
         $divisions = User::query()
             ->attendanceTracked()
             ->select('division')
@@ -87,6 +95,7 @@ class ReportController extends Controller
         return view('admin.reports.index', [
             'report' => $report,
             'detailRows' => $detailRows,
+            'overtimeByUserDate' => $overtimeByUserDate,
             'divisions' => $divisions,
             'employees' => $employees,
             'shifts' => $shifts,
@@ -181,12 +190,21 @@ class ReportController extends Controller
 
             File::ensureDirectoryExists(storage_path('framework/cache/laravel-excel'));
 
-            $summaryRows = $canViewPayroll
-                ? $this->reportService->generate($startDate, $endDate, $division, $userId, includeDetails: false, onlyMissingClockOut: $onlyMissingClockOut)['summary_rows']
-                : collect();
+            $generatedReport = $this->reportService->generate($startDate, $endDate, $division, $userId, includeDetails: false, onlyMissingClockOut: $onlyMissingClockOut);
+            $summaryRows = $canViewPayroll ? $generatedReport['summary_rows'] : collect();
+            $overtimeSummaryRows = (! $canViewPayroll && $canViewLogs)
+                ? $generatedReport['overtime_summary_rows']
+                : null;
             $detailQuery = $canViewLogs
                 ? $this->reportService->detailQuery($startDate, $endDate, $division, $userId, $onlyMissingClockOut)
                 : null;
+            $overtimeByUserDate = $canViewLogs
+                ? $this->reportService->buildApprovedOvertimeByUserDate(
+                    $startDate->toDateString(),
+                    $endDate->toDateString(),
+                    $generatedReport['overtime_summary_rows']->pluck('user_id')->filter()->unique()->values()
+                )
+                : [];
 
             $prefix = match (true) {
                 $canViewPayroll && $canViewLogs => 'rekap-absensi-payroll',
@@ -204,7 +222,15 @@ class ReportController extends Controller
             $isFinancePenaltyOnly = $canViewPayroll && ! $canViewLogs;
 
             return Excel::download(
-                new AttendanceReportExport($summaryRows, $detailQuery, $canViewPayroll, $canViewLogs, $isFinancePenaltyOnly),
+                new AttendanceReportExport(
+                    $summaryRows,
+                    $detailQuery,
+                    $canViewPayroll,
+                    $canViewLogs,
+                    $isFinancePenaltyOnly,
+                    $overtimeSummaryRows,
+                    $overtimeByUserDate
+                ),
                 $filename,
                 ExcelWriter::XLSX,
                 [

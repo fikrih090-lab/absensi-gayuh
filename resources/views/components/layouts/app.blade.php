@@ -9,6 +9,7 @@ $isIntern = $user?->isIntern() ?? false;
 $canRequestCuti = $user?->canRequestAnnualLeave() ?? false;
 $serverTimestampMs = now()->timestamp * 1000;
 $pendingCount = (int) ($pendingLeavesBadge ?? 0);
+$pendingOvertimesCount = (int) ($pendingOvertimesBadge ?? 0);
 $flaggedCount = (int) ($flaggedBadge ?? 0);
 $activePenaltiesCount = (int) ($activePenaltiesBadge ?? 0);
 $bellItems = is_array($notificationBellItems ?? null) ? $notificationBellItems : [];
@@ -32,7 +33,7 @@ $navItems[] = ['label' => 'Absensi Saya', 'route' => 'admin.attendance.self', 'a
 $navItems = array_merge($navItems, [
 ['label' => 'Karyawan', 'route' => 'admin.employees.index', 'active' => 'admin.employees.*', 'icon' => 'users'],
 ['label' => 'Lokasi Kantor', 'route' => 'admin.offices.index', 'active' => 'admin.offices.*', 'icon' => 'map-pin'],
-['label' => 'Master Shift', 'route' => 'admin.shifts.index', 'active' => 'admin.shifts.*', 'icon' => 'clock'],
+['label' => 'Lembur', 'route' => 'admin.overtimes.index', 'active' => 'admin.overtimes.*', 'icon' => 'clock', 'badge' => $pendingOvertimesCount],
 ['label' => 'Jadwal Shift', 'route' => 'admin.schedules.index', 'active' => 'admin.schedules.*', 'icon' => 'calendar'],
 ['label' => 'Manajemen Cuti', 'route' => 'admin.leaves.index', 'active' => 'admin.leaves.*', 'icon' => 'check-circle', 'badge' => $pendingCount],
 ['label' => 'Denda & Pelanggaran', 'route' => 'admin.penalties.index', 'active' => 'admin.penalties.*', 'icon' => 'banknote', 'badge' => $activePenaltiesCount],
@@ -44,6 +45,7 @@ $navItems = [
 ['label' => 'Beranda', 'route' => 'employee.dashboard', 'active' => 'employee.dashboard', 'icon' => 'dashboard'],
 ['label' => 'Absensi', 'route' => 'employee.attendance.index', 'active' => 'employee.attendance.index', 'icon' => 'camera'],
 ['label' => 'Riwayat', 'route' => 'employee.attendance.history', 'active' => 'employee.attendance.history', 'icon' => 'history'],
+['label' => 'Lembur', 'route' => 'employee.overtimes.index', 'active' => 'employee.overtimes.*', 'icon' => 'clock'],
 ['label' => $canRequestCuti ? 'Cuti & Izin' : 'Izin & Sakit', 'route' => 'employee.leaves.index', 'active' => 'employee.leaves.*', 'icon' => 'calendar-plus'],
 ['label' => 'Riwayat Denda', 'route' => 'employee.penalties.index', 'active' => 'employee.penalties.*', 'icon' => 'banknote'],
 ];
@@ -493,18 +495,25 @@ $navItems[] = ['label' => 'Rekap Payroll', 'route' => 'admin.reports.index', 'ac
                 <span>Master</span>
             </button>
         </div>
-        @elseif ($isAdminFinance)
+        @else
         <div class="grid grid-cols-5 gap-1">
             @php
-            $mobileFinanceTabs = [
-            ['label' => 'Beranda', 'route' => 'employee.dashboard', 'active' => 'employee.dashboard', 'icon' => 'dashboard'],
-            ['label' => 'Absensi', 'route' => 'employee.attendance.index', 'active' => 'employee.attendance.index', 'icon' => 'camera'],
-            ['label' => 'Payroll', 'route' => 'admin.reports.index', 'active' => 'admin.reports.*', 'icon' => 'file-text'],
-            ['label' => 'Riwayat', 'route' => 'employee.attendance.history', 'active' => 'employee.attendance.history', 'icon' => 'history'],
-            ];
+            $mobileStaffTabs = $isAdminFinance
+                ? [
+                    ['label' => 'Beranda', 'route' => 'employee.dashboard', 'active' => 'employee.dashboard', 'icon' => 'dashboard'],
+                    ['label' => 'Absensi', 'route' => 'employee.attendance.index', 'active' => 'employee.attendance.index', 'icon' => 'camera'],
+                    ['label' => 'Payroll', 'route' => 'admin.reports.index', 'active' => 'admin.reports.*', 'icon' => 'file-text'],
+                    ['label' => 'Lembur', 'route' => 'employee.overtimes.index', 'active' => 'employee.overtimes.*', 'icon' => 'clock'],
+                ]
+                : [
+                    ['label' => 'Beranda', 'route' => 'employee.dashboard', 'active' => 'employee.dashboard', 'icon' => 'dashboard'],
+                    ['label' => 'Absensi', 'route' => 'employee.attendance.index', 'active' => 'employee.attendance.index', 'icon' => 'camera'],
+                    ['label' => 'Lembur', 'route' => 'employee.overtimes.index', 'active' => 'employee.overtimes.*', 'icon' => 'clock'],
+                    ['label' => 'Riwayat', 'route' => 'employee.attendance.history', 'active' => 'employee.attendance.history', 'icon' => 'history'],
+                ];
             @endphp
 
-            @foreach ($mobileFinanceTabs as $tab)
+            @foreach ($mobileStaffTabs as $tab)
             @php
             $active = request()->routeIs($tab['active']);
             $isAttendanceAction = $tab['route'] === 'employee.attendance.index';
@@ -537,33 +546,9 @@ $navItems[] = ['label' => 'Rekap Payroll', 'route' => 'admin.reports.index', 'ac
                 <span>Lainnya</span>
             </button>
         </div>
-        @else
-        <div class="grid grid-cols-5 gap-1">
-            @foreach ($navItems as $tab)
-            @php
-            $active = request()->routeIs($tab['active']);
-            $isAttendanceAction = $tab['route'] === 'employee.attendance.index';
-            @endphp
-            <a
-                href="{{ route($tab['route']) }}"
-                @if ($active) aria-current="page" @endif
-                @class([ 'flex flex-col items-center justify-center rounded-xl px-1 py-1.5 min-h-[54px] text-[10px] leading-tight text-center font-semibold transition active:scale-[0.98]' , 'bg-primary text-white'=> $isAttendanceAction && $active,
-                'bg-accent-soft text-primary-dark' => ! $isAttendanceAction && $active,
-                'text-primary-dark hover:bg-primary-soft' => $isAttendanceAction && ! $active,
-                'text-ink-muted hover:text-primary-dark' => ! $isAttendanceAction && ! $active,
-                ])
-                >
-                <x-nav-icon :name="$tab['icon']" @class([ 'h-5 w-5 mb-0.5 shrink-0' , 'text-accent'=> $isAttendanceAction && $active,
-                    'text-accent-strong' => ! $isAttendanceAction && $active,
-                    ]) aria-hidden="true" />
-                    <span class="line-clamp-2">{{ $tab['label'] }}</span>
-            </a>
-            @endforeach
-        </div>
         @endif
     </nav>
 
-    @if ($isManagement || $isAdminFinance)
     <div
         x-show="mobileDrawerOpen"
         x-cloak
@@ -575,7 +560,7 @@ $navItems[] = ['label' => 'Rekap Payroll', 'route' => 'admin.reports.index', 'ac
         <div class="w-full rounded-t-3xl bg-surface p-5 pb-8 shadow-float border-t border-border">
             <div class="mx-auto mb-4 h-1.5 w-12 rounded-full bg-border-strong" aria-hidden="true"></div>
             <div class="flex items-center justify-between mb-4">
-                <h2 id="mobile-master-title" class="text-base font-bold text-primary-dark">{{ $isManagement ? 'Menu Master Data' : 'Menu Lainnya' }}</h2>
+                <h2 id="mobile-master-title" class="text-base font-bold text-primary-dark">{{ $isManagement ? 'Menu Operasional' : 'Menu Lainnya' }}</h2>
                 <button
                     type="button"
                     @click="mobileDrawerOpen = false"
@@ -599,6 +584,15 @@ $navItems[] = ['label' => 'Rekap Payroll', 'route' => 'admin.reports.index', 'ac
                     <span>Riwayat Absensi Saya</span>
                 </a>
                 @endif
+                <a href="{{ route('admin.overtimes.index') }}" class="flex items-center justify-between gap-3 rounded-xl bg-accent-soft px-4 py-3 min-h-[48px] text-sm font-bold text-primary-dark">
+                    <span class="flex items-center gap-3">
+                        <x-nav-icon name="clock" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
+                        <span>Manajemen Lembur</span>
+                    </span>
+                    @if ($pendingOvertimesCount > 0)
+                    <span class="rounded-full bg-accent px-2 py-0.5 text-[11px] font-bold text-primary-dark">{{ $pendingOvertimesCount }}</span>
+                    @endif
+                </a>
                 <a href="{{ route('admin.employees.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
                     <x-nav-icon name="users" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
                     <span>Master Karyawan</span>
@@ -606,10 +600,6 @@ $navItems[] = ['label' => 'Rekap Payroll', 'route' => 'admin.reports.index', 'ac
                 <a href="{{ route('admin.offices.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
                     <x-nav-icon name="map-pin" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
                     <span>Lokasi Kantor &amp; Geofence</span>
-                </a>
-                <a href="{{ route('admin.shifts.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
-                    <x-nav-icon name="clock" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
-                    <span>Master Shift Kerja</span>
                 </a>
                 <a href="{{ route('admin.schedules.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
                     <x-nav-icon name="calendar" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
@@ -620,13 +610,23 @@ $navItems[] = ['label' => 'Rekap Payroll', 'route' => 'admin.reports.index', 'ac
                     <span>Notifikasi Telegram Divisi</span>
                 </a>
                 @else
+                @if ($isAdminFinance)
                 <a href="{{ route('admin.reports.index') }}" class="flex items-center gap-3 rounded-xl bg-accent-soft px-4 py-3 min-h-[48px] text-sm font-bold text-primary-dark">
                     <x-nav-icon name="file-text" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
                     <span>Rekap Payroll</span>
                 </a>
+                <a href="{{ route('employee.attendance.history') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
+                    <x-nav-icon name="history" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
+                    <span>Riwayat Absensi Saya</span>
+                </a>
+                @endif
+                <a href="{{ route('employee.overtimes.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
+                    <x-nav-icon name="clock" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
+                    <span>Pengajuan Lembur</span>
+                </a>
                 <a href="{{ route('employee.leaves.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
                     <x-nav-icon name="calendar-plus" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
-                    <span>Cuti &amp; Izin Saya</span>
+                    <span>{{ $canRequestCuti ? 'Cuti & Izin Saya' : 'Izin & Sakit Saya' }}</span>
                 </a>
                 <a href="{{ route('employee.penalties.index') }}" class="flex items-center gap-3 rounded-xl bg-surface-muted px-4 py-3 min-h-[48px] text-sm font-semibold text-primary-dark">
                     <x-nav-icon name="banknote" class="h-5 w-5 text-accent-strong" aria-hidden="true" />
@@ -642,7 +642,6 @@ $navItems[] = ['label' => 'Rekap Payroll', 'route' => 'admin.reports.index', 'ac
             </div>
         </div>
     </div>
-    @endif
 
     <x-pwa-install-banner />
 </body>

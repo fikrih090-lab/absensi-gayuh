@@ -232,6 +232,10 @@ $pdfBrandHeading = match (true) {
                 <div class="kpi-val">{{ $report['totals']['formatted_work_hours'] }}</div>
             </td>
             <td class="kpi-box">
+                <div class="kpi-label">Total Lembur</div>
+                <div class="kpi-val">{{ $report['totals']['formatted_overtime_hours'] ?? '0j 0m' }} ({{ $report['totals']['overtime_count'] ?? 0 }}x)</div>
+            </td>
+            <td class="kpi-box">
                 <div class="kpi-label">Tidak Absen Pulang</div>
                 <div class="kpi-val">{{ $report['totals']['missing_clock_out'] }}</div>
             </td>
@@ -264,6 +268,7 @@ $pdfBrandHeading = match (true) {
                 <th class="text-center">Cuti</th>
                 <th class="text-center">Alpha</th>
                 <th class="text-center">Jam Kerja</th>
+                <th class="text-center">Lembur</th>
                 <th class="text-center">Tdk Pulang</th>
                 <th class="text-center">Total Denda (Rp)</th>
                 <th class="text-center">Potong Cuti</th>
@@ -286,6 +291,12 @@ $pdfBrandHeading = match (true) {
                 <td class="text-center">{{ $row['cuti'] }}</td>
                 <td class="text-center">{{ $row['absent'] }}</td>
                 <td class="text-center">{{ $row['formatted_work_hours'] }}</td>
+                <td class="text-center">
+                    {{ $row['formatted_overtime_hours'] ?? '0j 0m' }}
+                    @if (($row['overtime_count'] ?? 0) > 0)
+                    ({{ $row['overtime_count'] }}x)
+                    @endif
+                </td>
                 <td class="text-center {{ $row['missing_clock_out'] > 0 ? 'badge-missing' : '' }}">{{ $row['missing_clock_out'] }}</td>
                 <td class="text-center {{ $row['total_penalty_amount'] > 0 ? 'badge-missing' : '' }}">{{ $row['formatted_penalty'] }}</td>
                 <td class="text-center {{ ($row['leave_deduction_days'] ?? 0) > 0 ? 'badge-missing' : '' }}">{{ $row['leave_deduction_days'] ?? 0 }} hr</td>
@@ -293,7 +304,37 @@ $pdfBrandHeading = match (true) {
             </tr>
             @empty
             <tr>
-                <td colspan="17" class="text-center">Tidak ada data pada periode ini.</td>
+                <td colspan="18" class="text-center">Tidak ada data pada periode ini.</td>
+            </tr>
+            @endforelse
+        </tbody>
+    </table>
+    @elseif ($canViewLogs)
+    <h2>1. Rekap Total Lembur per Karyawan</h2>
+    <table class="data">
+        <thead>
+            <tr>
+                <th style="width: 14%;">Kode</th>
+                <th style="width: 30%;">Nama Karyawan</th>
+                <th style="width: 20%;">Divisi</th>
+                <th class="text-center" style="width: 12%;">Jumlah Lembur</th>
+                <th class="text-center" style="width: 12%;">Total Menit</th>
+                <th class="text-center" style="width: 12%;">Total Jam Lembur</th>
+            </tr>
+        </thead>
+        <tbody>
+            @forelse ($report['overtime_summary_rows'] ?? collect() as $otRow)
+            <tr>
+                <td><strong>{{ $otRow['employee_code'] }}</strong></td>
+                <td>{{ $otRow['name'] }}</td>
+                <td>{{ $otRow['division'] }}</td>
+                <td class="text-center">{{ $otRow['overtime_count'] ?? 0 }}x</td>
+                <td class="text-center">{{ $otRow['total_overtime_minutes'] ?? 0 }} mnt</td>
+                <td class="text-center"><strong>{{ $otRow['formatted_overtime_hours'] ?? '0j 0m' }}</strong></td>
+            </tr>
+            @empty
+            <tr>
+                <td colspan="6" class="text-center">Tidak ada data karyawan pada periode ini.</td>
             </tr>
             @endforelse
         </tbody>
@@ -301,7 +342,7 @@ $pdfBrandHeading = match (true) {
     @endif
 
     @if ($canViewLogs)
-    <h2>{{ $canViewPayroll ? '2. ' : '' }}Detail Log Kehadiran Harian</h2>
+    <h2>2. Detail Log Kehadiran Harian</h2>
     <table class="data">
         <thead>
             <tr>
@@ -315,6 +356,7 @@ $pdfBrandHeading = match (true) {
                 <th>TM 2</th>
                 <th>Pulang</th>
                 <th>Durasi</th>
+                <th class="text-center">Lembur</th>
                 <th class="text-center">Telat</th>
                 <th class="text-center">Jarak</th>
                 <th>Status</th>
@@ -348,6 +390,11 @@ $pdfBrandHeading = match (true) {
             }
             $pdfRowPenalty = (float) $att->penalties->sum('amount');
             $pdfRowLeaveDeduct = (int) $att->penalties->sum('leave_deduction_days');
+            $pdfOvertimeKey = $att->user_id.'|'.$att->work_date->toDateString();
+            $pdfOvertimeMinutes = max($att->approvedOvertimeMinutes(), (int) (($report['overtime_by_user_date'] ?? [])[$pdfOvertimeKey] ?? 0));
+            $pdfOvertimeLabel = $pdfOvertimeMinutes > 0
+                ? sprintf('%dj %dm', intdiv($pdfOvertimeMinutes, 60), $pdfOvertimeMinutes % 60)
+                : '-';
             @endphp
             <tr>
                 <td>{{ $att->work_date->format('d/m/Y') }}</td>
@@ -386,6 +433,7 @@ $pdfBrandHeading = match (true) {
                     @endif
                 </td>
                 <td>{{ $att->formattedWorkDuration() ?? '-' }}</td>
+                <td class="text-center">{{ $pdfOvertimeLabel }}</td>
                 <td class="text-center">{{ $att->late_minutes }} mnt</td>
                 <td class="text-center">{{ $att->distance_in_meters !== null ? $att->distance_in_meters.'m' : '-' }}</td>
                 <td>{{ $att->status->label() }}</td>
@@ -401,7 +449,7 @@ $pdfBrandHeading = match (true) {
             </tr>
             @empty
             <tr>
-                <td colspan="15" class="text-center">Belum ada catatan kehadiran harian pada periode ini.</td>
+                <td colspan="16" class="text-center">Belum ada catatan kehadiran harian pada periode ini.</td>
             </tr>
             @endforelse
         </tbody>

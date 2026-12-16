@@ -37,7 +37,8 @@
             <div class="rounded-xl bg-surface-muted border border-border p-3">
                 <p class="text-[11px] font-semibold text-ink-muted">Durasi Kerja</p>
                 <p class="mt-1 text-sm font-bold text-primary-dark" x-text="detailRow?.workDuration || '-'"></p>
-                <p class="text-[11px] text-ink-muted" x-text="detailRow?.isNightShift ? 'Shift Malam' : 'Shift Kerja'"></p>
+                <p class="text-[11px] font-semibold text-primary" x-show="detailRow?.overtimeLabel" x-text="'Lembur: ' + detailRow.overtimeLabel"></p>
+                <p class="text-[11px] text-ink-muted" x-show="!detailRow?.overtimeLabel" x-text="detailRow?.isNightShift ? 'Shift Malam' : 'Shift Kerja'"></p>
             </div>
             <div class="rounded-xl bg-surface-muted border border-border p-3">
                 <p class="text-[11px] font-semibold text-ink-muted">Denda Aktif</p>
